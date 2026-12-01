@@ -14,9 +14,9 @@ Only the latest release gets security fixes.
 
 ## How the plugin handles access to T3 Code
 
-Deck for T3 Code is a local plugin (macOS only). It talks only to the T3 Code server on the same Mac, has no server of its own, and sends no analytics, crash reports or telemetry.
+Deck for T3 Code runs on macOS and connects to the T3 Code server on the same Mac. Optional Remote Machine keys send credential-free metrics requests to collector endpoints in the Mac's local configuration. Key settings can select a configured host by ID. The plugin has no server and sends no analytics or crash reports.
 
-To do that it uses **up to three tokens**, minted with your local `t3` CLI and stored on your Mac in `~/Library/Application Support/io.github.hsalazr.deck-for-t3code/` (folder mode 0700, files mode 0600: `credential.json`, `credential-rpc.json`, `credential-operate.json`, and `pending-revoke.json` for sessions still to revoke):
+For its local T3 Code connection, the plugin uses **up to three tokens**, minted with your local `t3` CLI and stored on your Mac in `~/Library/Application Support/io.github.hsalazr.deck-for-t3code/` (folder mode 0700, files mode 0600: `credential.json`, `credential-rpc.json`, `credential-operate.json`, and `pending-revoke.json` for sessions still to revoke):
 
 | Token | Label in `t3 auth session list` | Scope | Used for | Lifetime |
 |---|---|---|---|---|
@@ -43,7 +43,7 @@ To do that it uses **up to three tokens**, minted with your local `t3` CLI and s
 
 ## In scope
 
-Anything that could let another person or process read or use these tokens, send commands to T3 Code without the user's action, make the plugin contact a host other than the local T3 Code server, or run code through crafted thread titles, messages or settings.
+Anything that could let another person or process read or use these tokens, send commands to T3 Code without the user's action, make the plugin contact endpoints outside the local T3 Code server and configured collectors, or run code through crafted thread titles, messages or settings.
 
 ## Out of scope
 

@@ -23,7 +23,7 @@
  * server, doesn't count). Each finished root is asked once per run, and again
  * every round while it is held.
  */
-import { ACTIVE_STATUSES, type ThreadSummary } from "../model.ts";
+import { ACTIVE_STATUSES, isActive, type ThreadSummary } from "../model.ts";
 import { ToolError } from "./mcp.ts";
 
 export type ToolCall = <T>(name: string, args: Record<string, unknown>) => Promise<T>;
@@ -385,10 +385,22 @@ export class RemoteEnvironments {
 			const r = result as { threads?: unknown; nextCursor?: unknown } | undefined;
 			if (!r || !Array.isArray(r.threads)) throw new Error("t3_thread_list: unexpected result");
 			for (const t of r.threads) {
-				if (t && typeof t === "object" && typeof (t as ThreadSummary).threadId === "string" && typeof (t as ThreadSummary).status === "string") out.push(t as ThreadSummary);
+				if (t && typeof t === "object" && typeof (t as ThreadSummary).threadId === "string" && typeof (t as ThreadSummary).status === "string") out.push({ ...t } as ThreadSummary);
 			}
 			cursor = typeof r.nextCursor === "number" ? r.nextCursor : null;
 		}
+		// T3 can keep a question/approval's provider run "running". Linked machines
+		// have no local shell, so check requests on every active thread.
+		await Promise.all(out.filter(t => isActive(t.status)).map(async (t) => {
+			delete t.pendingRequestCount;
+			try {
+				const result = await this.#call<{ thread?: { latestRunId?: string | null; pendingRequestCount?: number } }>("t3_thread_read", { environmentId, threadId: t.threadId, limit: 1, maxCharsPerItem: 1, runLimit: 1 });
+				if (result.thread?.latestRunId === t.latestRunId && typeof result.thread.pendingRequestCount === "number") t.pendingRequestCount = result.thread.pendingRequestCount;
+			} catch {
+				// Unknown input stays attention-worthy until a later poll can verify it.
+				delete t.pendingRequestCount;
+			}
+		}));
 		return out;
 	}
 

@@ -53,6 +53,7 @@ interface Env {
 	held?: Set<string>;
 	/** `t3_thread_wait` refuses. */
 	waitFail?: Error;
+	pendingRequests?: number;
 }
 
 const monitors: Monitor[] = [];
@@ -96,6 +97,7 @@ async function setup() {
 				await server.onWait?.();
 				return { threadId: args.threadId, runId: null, status: "completed", timedOut: env?.held?.has(String(args.threadId)) ?? false };
 			}
+			if (name === "t3_thread_read") return { thread: { latestRunId: env?.active.find(t => t.threadId === args.threadId)?.latestRunId, pendingRequestCount: env?.pendingRequests ?? 0 } };
 			if (name === "t3_project_list") return { projects: [{ id: env ? `p-${String(args.environmentId)}` : "p", name: env ? env.label : "proj" }], nextCursor: null };
 			const source = env ?? server.local;
 			const list = args.statuses ? source.active : source.recent.slice(0, Number(args.limit));
@@ -321,7 +323,7 @@ test("a remote subagent that finishes doesn't send for the recent roots", async 
 	await m.refreshRemotes();
 	assert.equal(server.calls.some((c) => c.name === "t3_environment_links"), false, "an active round, not a full one");
 	assert.deepEqual(
-		remoteCalls(server.calls).map((c) => Boolean(c.args.statuses)),
+		remoteCalls(server.calls).filter((c) => c.name === "t3_thread_list").map((c) => Boolean(c.args.statuses)),
 		[true],
 		"only the active list",
 	);
@@ -509,4 +511,32 @@ test("linked machines' threads are never handed to the context watcher", async (
 	m.setDeckThreads(["local-1", "a1"]);
 	assert.deepEqual([...context.targets.keys()], ["local-1"]);
 	m.stop();
+});
+
+test("remote background waits check actual requests before clearing attention", async () => {
+	const { m, server, setClock } = await setup();
+	const waiting = summary("remote-wait", "env-a", { status: "waiting", pendingBackgroundTasks: [{ taskId: "task", kind: "command" }] });
+	server.envs.set("env-a", { label: "A", status: "reachable", active: [waiting], recent: [waiting], pendingRequests: 1 });
+	await m.refresh();
+	await m.refreshRemotes();
+	assert.equal(m.snapshot.cards.get("remote-wait")!.state, "input");
+	server.envs.get("env-a")!.pendingRequests = 0;
+	setClock(T0 + REMOTE_BUSY_MIN_MS);
+	await m.refreshRemotes();
+	assert.equal(m.snapshot.cards.get("remote-wait")!.state, "working");
+	assert.ok(server.calls.some(c => c.name === "t3_thread_read" && c.args.environmentId === "env-a"));
+});
+
+test("remote running threads expose open questions and clear them after an answer", async () => {
+	const { m, server, setClock } = await setup();
+	const running = summary("remote-input", "env-a", { status: "running" });
+	server.envs.set("env-a", { label: "A", status: "reachable", active: [running], recent: [running], pendingRequests: 1 });
+	await m.refresh();
+	await m.refreshRemotes();
+	assert.equal(m.snapshot.cards.get("remote-input")!.state, "input");
+	assert.ok(m.snapshot.visible.some(c => c.threadId === "remote-input" && c.state === "input"));
+	server.envs.get("env-a")!.pendingRequests = 0;
+	setClock(T0 + REMOTE_BUSY_MIN_MS);
+	await m.refreshRemotes();
+	assert.equal(m.snapshot.cards.get("remote-input")!.state, "working");
 });

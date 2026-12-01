@@ -1,3 +1,4 @@
+import type { RemoteMachineStatus } from "./remote-machine.ts";
 /**
  * Pure SVG rendering for 144×144 keys. Every function takes the clock as an
  * argument so animation frames are deterministic and easy to dedupe.
@@ -327,9 +328,8 @@ export interface OverviewInput {
 export type OverviewState = "failed" | "input" | "done" | "working" | "background" | "idle";
 
 /**
- * Overview tile, by priority: any failure blinks red, then anything needing
- * you blinks amber, then any done thread makes it solid green, then a blue
- * orbit while agents work, a white orbit while only background work runs.
+ * Overview state priority for the glance layout and animation scheduling.
+ * The default layout leads with attention, then working, then all clear.
  */
 export function overviewState(counts: OverviewInput["counts"]): OverviewState {
 	if (counts.failed) return "failed";
@@ -365,37 +365,32 @@ export function renderOverview(input: OverviewInput): string {
 	const lit = state === "done" || (animation !== "off" && (state === "failed" || state === "input") && flashLit(state, now));
 	const steady = animation === "off" && (state === "failed" || state === "input");
 	const bg = lit ? accent : steady ? mix(accent, BG, 0.72) : BG;
-	const fg = lit ? INK : WHITE;
 	const cue = input.releaseCue ? releaseCue("threads") : "";
 	if (input.style === "glance") return overlay(renderOverviewGlance(state, counts, lit, bg, accent), cue);
 
-	const parts: string[] = [`<rect width="${SIZE}" height="${SIZE}" fill="${bg}"/>`];
-	if (state === "working" || state === "background") parts.push(spinner(accent, animation === "off" ? 0 : now));
-	else if ((state === "failed" || state === "input") && !lit) {
-		parts.push(`<rect x="3" y="3" width="138" height="138" rx="20" fill="none" stroke="${accent}" stroke-width="3" opacity="0.9"/>`);
-	}
-	const glyph = hasGlyph(state);
-	if (glyph) parts.push(stateGlyph(state, 21, 23, 10, lit, accent));
-	parts.push(text(glyph ? 37 : 12, 28, "T3 CODE", { size: 14, weight: 800, fill: lit ? INK : DIM, spacing: 1.2 }));
-
-	const rows: [string, number, string][] = [
-		["need you", counts.input + counts.failed, counts.failed ? PALETTE.failed.accent : PALETTE.input.accent],
-		["working", counts.working, counts.working > counts.background ? PALETTE.working.accent : BACKGROUND_ORBIT],
-		["done", counts.done, PALETTE.done.accent],
-	];
-	// Numbers right-align in a column as wide as the longest count, so 2–3 digits never run into the labels.
-	const shown = rows.map(([, n]) => String(Math.min(MAX_COUNT, n)));
-	const column = 12 + Math.max(2, ...shown.map((s) => s.length)) * 14.5;
-	rows.forEach(([name, n, color], i) => {
-		const y = 62 + i * 28;
-		const c = lit ? INK : n > 0 ? color : QUIET;
-		parts.push(text(column, y, shown[i]!, { size: 24, weight: 750, fill: c, anchor: "end" }));
-		parts.push(text(column + 7, y - 2, fit(name, 132 - column - 7, 15), { size: 15, weight: 600, fill: lit ? INK : n > 0 ? fg : QUIET }));
-	});
-	if (input.overflow > 0) {
-		parts.push(text(130, 132, `+${input.overflow}`, { size: 14, weight: 700, fill: lit ? INK : DIM, anchor: "end" }));
-	}
+	const attention = counts.input + counts.failed;
+	const working = counts.working > 0;
+	const count = attention || counts.working;
+	const label = attention ? "NEED YOU" : working ? "WORKING" : "ALL CLEAR";
+	const color = counts.failed ? "#FF242F" : attention ? "#FFBE69" : working ? PALETTE.working.accent : "#6DE2AF";
+	const parts: string[] = ['<rect width="144" height="144" fill="#101317"/>'];
+	if (attention) parts.push(`<rect x="4" y="4" width="136" height="136" rx="18" fill="none" stroke="${color}" stroke-width="6" opacity="${lit || animation === "off" ? 0.9 : 0.35}"/>`);
+	parts.push(text(13, 24, "T3 CODE", { size: 14, weight: 650, fill: DIM }));
+	parts.push(text(12, 85, String(Math.min(MAX_COUNT, count)), { size: 60, weight: 750, fill: color }));
+	parts.push(text(14, 108, label, { size: 14, weight: 700, fill: color }));
+	parts.push(text(14, 131, fit(`${counts.working} working · ${counts.done} done`, 124, 14), { size: 14, weight: 650, fill: DIM }));
 	return svg(parts.join("") + cue);
+}
+
+/** Unseen completed threads; tapping opens the most recently completed one. */
+export function renderDoneKey(count: number, connection: Connection): string {
+	if (connection.kind !== "ok") return renderMessage(connectionText(connection), SOFT, "T3 CODE");
+	const color = count > 0 ? "#6DE2AF" : DIM;
+	return svg('<rect width="144" height="144" fill="#101317"/>' +
+		text(13, 24, "T3 CODE", { size: 14, weight: 650, fill: DIM }) +
+		text(12, 85, String(Math.min(MAX_COUNT, count)), { size: 60, weight: 750, fill: color }) +
+		text(14, 108, "DONE", { size: 14, weight: 700, fill: color }) +
+		text(14, 131, count > 0 ? "Tap to open" : "No unseen results", { size: 14, weight: 650, fill: DIM }));
 }
 
 /** The blink's dark phase keeps a coloured ring round the key, as in the detailed look. */
@@ -825,8 +820,8 @@ const STALE = QUIET;
 const STALE_FILL = DIM;
 
 /**
- * Usage tile: label, big used %, a bar with a tick at even pace (the share of
- * the window elapsed), how far ahead or under pace you are, and time to reset.
+ * Usage tile: provider, big remaining %, a bar with a tick at even pace (the share of
+ * the window remaining), how far ahead or under pace you are, and time to reset.
  */
 export function renderUsageKey(input: UsageKeyInput): string {
 	const { metric, pace } = input;
@@ -836,27 +831,27 @@ export function renderUsageKey(input: UsageKeyInput): string {
 	}
 	if (input.style === "ring") return renderUsageRing(metric, pace, !input.ok);
 	const used = Math.round(pace.used);
+	const left = Math.round(100 - pace.used);
 	const severity = used >= 90 ? PACE_COLOR.over : used >= 75 ? PACE_COLOR.ahead : WHITE;
 	const fill = used >= 90 ? PACE_COLOR.over : pace.state === "ahead" ? PACE_COLOR.ahead : pace.state === "under" ? PACE_COLOR.under : PACE_COLOR.on;
 	const stale = !input.ok;
 
 	const parts: string[] = [`<rect width="${SIZE}" height="${SIZE}" fill="${BG}"/>`];
-	const title = metric.provider === "Claude" ? metric.label : `${metric.provider} ${metric.label}`;
-	// The width estimate runs ~7% wide for bold capitals, so this still ends inside the key.
-	parts.push(text(12, 26, fit(title.toUpperCase(), 128, 14, 0.3), { size: 14, weight: 800, fill: DIM, spacing: 0.3 }));
+	parts.push(text(12, 12, fit(metric.provider.toUpperCase(), 120, 9), { size: 9, weight: 700, fill: DIM }));
+	parts.push(text(12, 29, fit(metric.label.toUpperCase(), 128, 14, 0.3), { size: 14, weight: 800, fill: DIM, spacing: 0.3 }));
 
-	parts.push(text(12, 68, `${used}`, { size: 40, weight: 800, fill: stale ? STALE : severity }));
-	parts.push(text(12 + String(used).length * 23 + 2, 68, "%", { size: 20, weight: 700, fill: stale ? STALE : severity }));
+	parts.push(text(12, 68, `${left}`, { size: 40, weight: 800, fill: stale ? STALE : severity }));
+	parts.push(text(12 + String(left).length * 23 + 2, 68, "% left", { size: 14, weight: 700, fill: stale ? STALE : severity }));
 
 	// Bar with the even-pace tick.
 	const x0 = 12;
 	const width = 120;
 	const y = 80;
 	parts.push(`<rect x="${x0}" y="${y}" width="${width}" height="10" rx="5" fill="${TRACK}"/>`);
-	const fillWidth = Math.max(used > 0 ? 4 : 0, (width * Math.min(100, pace.used)) / 100);
+	const fillWidth = Math.max(left > 0 ? 4 : 0, (width * (100 - pace.used)) / 100);
 	if (fillWidth > 0) parts.push(`<rect x="${x0}" y="${y}" width="${fillWidth.toFixed(1)}" height="10" rx="5" fill="${stale ? STALE_FILL : fill}"/>`);
 	if (pace.elapsed !== null) {
-		const mx = x0 + (width * pace.elapsed) / 100;
+		const mx = x0 + (width * (100 - pace.elapsed)) / 100;
 		parts.push(`<rect x="${(mx - 1.5).toFixed(1)}" y="${y - 5}" width="3" height="20" rx="1.5" fill="${WHITE}"/>`);
 	}
 
@@ -966,6 +961,39 @@ export function renderMachineKey(input: MachineKeyInput): string {
 	}
 }
 
+export function renderRemoteMachineKey(status: RemoteMachineStatus, stat: MachineStat, path?: string): string {
+	const name = status.name.toUpperCase();
+	if (!status.ok || !status.sample) return renderMessage(status.detail === "Loading…" ? "Loading…" : "Offline", SOFT, fit(name, 128, 14, 1.2));
+	const s = status.sample;
+	const memoryUsed = 100 * (1 - s.memory.availableBytes / s.memory.totalBytes);
+	const memoryState = memoryLevel({ freePercent: 100 - memoryUsed, totalBytes: s.memory.totalBytes });
+	const linuxMount = s.disks.find(d => d.drive.startsWith("/"));
+	const defaultDrive = linuxMount
+		? s.disks.find(d => d.drive === "/")?.drive ?? linuxMount.drive
+		: s.disks.length ? "C:" : undefined;
+	const savedPath = typeof path === "string" ? path : "";
+	const drive = (linuxMount || savedPath.startsWith("/") ? savedPath : savedPath.trim().replace(/[\\/]+$/, "").toUpperCase()) || defaultDrive;
+	const disk = s.disks.find(d => d.drive === drive);
+	if (stat === "summary") {
+		return renderGlanceColumns([
+			{ label: "CPU", value: s.cpuPercent, level: cpuLevel(s.cpuPercent) },
+			{ label: "MEM", value: memoryUsed, level: memoryState },
+			{ label: drive && fit(drive, 34, 14) === drive ? drive : "DISK", value: disk ? usedPercent(disk) : undefined, level: disk ? diskLevel(disk) : undefined },
+		], name);
+	}
+	if (stat === "disk") {
+		const title = drive ? `${name} ${drive}` : name;
+		if (!disk) return renderMessage("Drive unavailable", SOFT, fit(title, 128, 14, 1.2));
+		const level = diskLevel(disk);
+		const [value, unit] = formatBytes(disk.freeBytes).split(" ");
+		return statTile({ title, value: value!, unit, unitGap: 14, level, bar: partsBar(80, [{ weight: 1, fill: usedPercent(disk) / 100, color: LEVEL_COLOR[level] }]), line1: `${Math.round(usedPercent(disk))}% used`, line1Color: SOFT, line2: `of ${formatBytes(disk.totalBytes)}` });
+	}
+	const memory = stat === "memory";
+	const value = memory ? memoryUsed : s.cpuPercent;
+	const level = memory ? memoryState : cpuLevel(value);
+	return statTile({ title: `${name} ${memory ? "MEMORY" : "CPU"}`, value: String(Math.round(value)), unit: "%", level, bar: partsBar(80, [{ weight: 1, fill: value / 100, color: LEVEL_COLOR[level] }]), line1: memory ? `${formatBytes(s.memory.availableBytes)} free` : `${s.cpuCount} logical cores`, line1Color: SOFT, line2: memory ? `of ${formatBytes(s.memory.totalBytes)}` : "" });
+}
+
 interface BarPart {
 	/** Share of the track this part takes (core count for CPU clusters). */
 	weight: number;
@@ -1000,13 +1028,13 @@ const cpuBar = (cpu: CpuStats, y: number, height?: number): string =>
 	partsBar(y, cpu.clusters.map((c) => ({ weight: c.cores, fill: c.busy / 100, color: LEVEL_COLOR[cpuLevel(c.busy)] })), height);
 
 /** Title, a big value with an optional unit, a bar, and two detail lines: the Usage key's layout. */
-function statTile(o: { title: string; value: string; unit?: string; level: Level; bar: string; line1: string; line1Color: string; line2?: string }): string {
+function statTile(o: { title: string; value: string; unit?: string; unitGap?: number; level: Level; bar: string; line1: string; line1Color: string; line2?: string }): string {
 	const ink = levelInk(o.level);
 	const size = o.value.length >= 5 ? 34 : 40;
 	const parts = [`<rect width="${SIZE}" height="${SIZE}" fill="${BG}"/>`];
 	parts.push(text(12, 26, fit(o.title, 128, 14, 0.3), { size: 14, weight: 800, fill: DIM, spacing: 0.3 }));
 	parts.push(text(12, 68, o.value, { size, weight: 800, fill: ink }));
-	if (o.unit) parts.push(text(12 + o.value.length * 23 + 2, 68, o.unit, { size: 20, weight: 700, fill: ink }));
+	if (o.unit) parts.push(text(12 + o.value.length * 23 + (o.unitGap ?? 2), 68, o.unit, { size: 20, weight: 700, fill: ink }));
 	parts.push(o.bar);
 	parts.push(text(12, 113, fit(o.line1, 120, 15), { size: 15, weight: 700, fill: o.line1Color }));
 	if (o.line2) parts.push(text(12, 133, fit(o.line2, 120, 14), { size: 14, weight: 550, fill: DIM }));
@@ -1174,9 +1202,15 @@ function renderSummaryGlance(s: MachineSnapshot, path: string): string {
 		{ label: "MEM", value: s.memory ? 100 - s.memory.freePercent : undefined, level: s.memory ? memoryLevel(s.memory) : undefined },
 		disk && !("error" in disk) ? { label: "DISK", value: usedPercent(disk), level: diskLevel(disk) } : { label: "DISK" },
 	];
+	return renderGlanceColumns(cols);
+}
+
+/** Shared column layout for local and remote machine summaries. */
+function renderGlanceColumns(cols: { label: string; value?: number; level?: Level }[], heading?: string): string {
 	const parts = [`<rect width="${SIZE}" height="${SIZE}" fill="${BG}"/>`];
+	if (heading) parts.push(text(72, 16, fit(heading, 132, 14), { size: 14, weight: 800, fill: DIM, anchor: "middle" }));
 	const width = 34;
-	const top = 40;
+	const top = heading ? 54 : 40;
 	const bottom = 116;
 	cols.forEach((c, i) => {
 		const x = 10 + i * 45;
@@ -1187,7 +1221,7 @@ function renderSummaryGlance(s: MachineSnapshot, path: string): string {
 			parts.push(`<rect x="${x}" y="${(bottom - h).toFixed(1)}" width="${width}" height="${h.toFixed(1)}" rx="6" fill="${LEVEL_COLOR[c.level]}"/>`);
 		}
 		const value = c.value === undefined ? "—" : String(Math.round(c.value));
-		parts.push(text(mid, 31, value, { size: value.length >= 3 ? 19 : 24, weight: 800, fill: c.level ? levelInk(c.level) : QUIET, anchor: "middle" }));
+		parts.push(text(mid, heading ? 45 : 31, value, { size: value.length >= 3 ? 19 : 24, weight: 800, fill: c.level ? levelInk(c.level) : QUIET, anchor: "middle" }));
 		parts.push(text(mid, 136, c.label, { size: 14, weight: 800, fill: DIM, anchor: "middle" }));
 	});
 	return svg(parts.join(""));
@@ -1244,39 +1278,40 @@ const RING = { cx: 72, cy: 82, r: 45, width: 12, gapDeg: 5 };
 
 /**
  * Ring style: the window as a circle of segments (days or hours), filled
- * clockwise from the top with usage. The white tick marks even pace (how much
- * of the window has passed); the fill colour says ahead or under.
+ * clockwise from the top with remaining allowance. The white tick marks even pace (how much
+ * of the window remains); the fill colour says ahead or under.
  */
 function renderUsageRing(metric: UsageMetric, p: Pace, stale: boolean): string {
 	const segments = ringSegments(metric.window.windowDurationMins);
 	const gap = segments > 1 ? RING.gapDeg : 0;
 	const span = 360 / segments;
-	const usedDeg = (360 * Math.min(100, p.used)) / 100;
+	const leftDeg = (360 * (100 - p.used)) / 100;
 	const fill = stale ? STALE_FILL : paceFill(p);
 
 	const parts: string[] = [`<rect width="${SIZE}" height="${SIZE}" fill="${BG}"/>`];
-	const title = metric.provider === "Claude" ? metric.label : `${metric.provider} ${metric.label}`;
-	parts.push(text(72, 22, fit(title.toUpperCase(), 132, 14, 0.3), { size: 14, weight: 800, fill: DIM, anchor: "middle", spacing: 0.3 }));
+	parts.push(text(72, 11, fit(metric.provider.toUpperCase(), 132, 9), { size: 9, weight: 700, fill: DIM, anchor: "middle" }));
+	parts.push(text(72, 27, fit(metric.label.toUpperCase(), 132, 14, 0.3), { size: 14, weight: 800, fill: DIM, anchor: "middle", spacing: 0.3 }));
 
 	for (let i = 0; i < segments; i++) {
 		const start = i * span + gap / 2;
 		const end = (i + 1) * span - gap / 2;
 		parts.push(arc(start, end, TRACK));
-		const filledEnd = Math.min(end, usedDeg);
+		const filledEnd = Math.min(end, leftDeg);
 		if (filledEnd > start) parts.push(arc(start, filledEnd, fill));
 	}
 	if (p.elapsed !== null) {
-		const deg = (360 * p.elapsed) / 100;
+		const deg = (360 * (100 - p.elapsed)) / 100;
 		const inner = polar(deg, RING.r - RING.width / 2 - 3);
 		const outer = polar(deg, RING.r + RING.width / 2 + 3);
 		parts.push(`<line x1="${inner.x.toFixed(1)}" y1="${inner.y.toFixed(1)}" x2="${outer.x.toFixed(1)}" y2="${outer.y.toFixed(1)}" stroke="${WHITE}" stroke-width="3" stroke-linecap="round"/>`);
 	}
 
-	const used = Math.round(p.used);
-	const digits = String(used).length;
+	const left = Math.round(100 - p.used);
+	const digits = String(left).length;
 	const size = digits >= 3 ? 26 : 32;
-	parts.push(text(RING.cx - 4, RING.cy + size * 0.36, String(used), { size, weight: 800, fill: stale ? STALE : WHITE, anchor: "middle" }));
+	parts.push(text(RING.cx - 4, RING.cy + size * 0.36, String(left), { size, weight: 800, fill: stale ? STALE : WHITE, anchor: "middle" }));
 	parts.push(text(RING.cx - 4 + digits * size * 0.29 + 2, RING.cy + size * 0.36, "%", { size: 15, weight: 700, fill: stale ? STALE : DIM }));
+	parts.push(text(RING.cx, 111, stale ? "left · stale" : "left", { size: 11, weight: 700, fill: DIM, anchor: "middle" }));
 	return svg(parts.join(""));
 }
 

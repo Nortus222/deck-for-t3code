@@ -1,8 +1,9 @@
 import streamDeck from "@elgato/streamdeck";
 
-import { BackKey, MachineKey, OverviewKey, runtime, ThreadActionKey, ThreadKey, UpdatesKey, UsageKey } from "./actions.ts";
+import { BackKey, DoneKey, MachineKey, RemoteMachineKey, OverviewKey, runtime, ThreadActionKey, ThreadKey, UpdatesKey, UsageKey } from "./actions.ts";
 import { Deck } from "./deck.ts";
 import { MachineMonitor } from "./machine.ts";
+import { RemoteMachineMonitor } from "./remote-machine.ts";
 import type { AnimationMode } from "./render.ts";
 import { defaultTokens } from "./t3/auth.ts";
 import { ThreadCommands } from "./t3/commands.ts";
@@ -39,15 +40,16 @@ const usage = new UsageMonitor(rpc);
 const commands = new ThreadCommands(new RpcAccess(() => monitor.location, "operate", { tokens }), () => tokens.actionsEnabled);
 // This Mac's own load, memory and disk space, for Machine keys (read from the OS, not T3).
 const machine = new MachineMonitor();
+const remoteMachine = new RemoteMachineMonitor();
 // T3 Code and provider CLI updates, over the same read-only socket as usage limits.
 const updates = new UpdatesMonitor(rpcUpdatesSource(rpc));
-const deck = new Deck(monitor, usage, commands, undefined, machine, updates);
+const deck = new Deck(monitor, usage, commands, undefined, machine, updates, remoteMachine);
 runtime.deck = deck;
 
 // A closed T3 makes the shell stream and the usage monitor report the same failure every ~30 s;
 // log it once, then once more with a count after 10 minutes.
 const logOnce = collapseRepeats(log);
-for (const [name, source] of Object.entries({ monitor, usage, shell, context, tokens, machine, updates })) source.on("log", (line: string) => logOnce(name, line));
+for (const [name, source] of Object.entries({ monitor, usage, shell, context, tokens, machine, remoteMachine, updates })) source.on("log", (line: string) => logOnce(name, line));
 
 let lastConnection = "";
 monitor.on("change", (snapshot) => {
@@ -128,8 +130,10 @@ streamDeck.settings.onDidReceiveGlobalSettings<GlobalSettings>((ev) => applyGlob
 
 streamDeck.actions.registerAction(new ThreadKey());
 streamDeck.actions.registerAction(new OverviewKey());
+streamDeck.actions.registerAction(new DoneKey());
 streamDeck.actions.registerAction(new UsageKey());
 streamDeck.actions.registerAction(new MachineKey());
+streamDeck.actions.registerAction(new RemoteMachineKey());
 streamDeck.actions.registerAction(new UpdatesKey());
 streamDeck.actions.registerAction(new BackKey());
 streamDeck.actions.registerAction(new ThreadActionKey());
@@ -137,6 +141,7 @@ streamDeck.actions.registerAction(new ThreadActionKey());
 await streamDeck.connect();
 // Before anything waits on T3: Machine keys work whether or not T3 Code is running.
 machine.start();
+remoteMachine.start();
 applyGlobal(await streamDeck.settings.getGlobalSettings<GlobalSettings>());
 monitor.start();
 await monitor.located().catch((error: unknown) => log(`finding T3 home failed: ${describe(error)}`));

@@ -35,13 +35,14 @@ import {
 	SEEN_TTL_MS,
 	shouldSeed,
 	threadListOf,
+	backgroundByRoot,
 	type ContextSource,
 	type MonitorOptions,
 	type ShellSource,
 } from "../src/t3/monitor.ts";
 import { RpcAccess } from "../src/t3/rpc.ts";
 import { ShellState, ShellStream, type PendingTask } from "../src/t3/shell-stream.ts";
-import { checkedKey, nextRefreshDelay, REFRESH_MAX_MS, REFRESH_MS } from "../src/t3/usage-monitor.ts";
+import { REFRESH_MS } from "../src/t3/usage-monitor.ts";
 
 const tmp = () => fs.mkdtemp(path.join(os.tmpdir(), "t3deck-test-"));
 const settle = (ms = 20) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -1351,19 +1352,8 @@ test("ContextWatcher: errors back off and retry; unwatched threads are pruned af
 
 // ---------------------------------------------------------------- usage (item 16)
 
-test("usage: 5 min refresh, backing off while T3's checkedAt doesn't move", () => {
-	assert.equal(nextRefreshDelay(REFRESH_MS, undefined, "a"), REFRESH_MS);
-	assert.equal(nextRefreshDelay(REFRESH_MS, "a", "a"), 2 * REFRESH_MS);
-	assert.equal(nextRefreshDelay(2 * REFRESH_MS, "a", "a"), REFRESH_MAX_MS);
-	assert.equal(nextRefreshDelay(REFRESH_MAX_MS, "a", "a"), REFRESH_MAX_MS);
-	assert.equal(nextRefreshDelay(REFRESH_MAX_MS, "a", "b"), REFRESH_MS);
-	assert.equal(
-		checkedKey([
-			{ instanceId: "b", displayName: "B", checkedAt: "2", windows: [] },
-			{ instanceId: "a", displayName: "A", checkedAt: "1", windows: [] },
-		]),
-		"a=1,b=2",
-	);
+test("usage: refresh every 30 seconds without a stale-cache backoff", () => {
+	assert.equal(REFRESH_MS, 30_000);
 });
 
 test("monitor: an open question or approval blinks amber even though T3 keeps the run 'running'", async () => {
@@ -1419,4 +1409,24 @@ test("log: identical messages from one source collapse for 10 minutes, then log 
 	// Tokens are redacted before comparing, so they never leak into the key or the line.
 	log("x", `bad token ${"a".repeat(40)}`);
 	assert.equal(lines.at(-1), `bad token ${REDACTED}`);
+});
+
+test("monitor: background waiting is not attention, but a real approval still is", async () => {
+	const shell = new FakeShell();
+	const { m, server } = await monitor({ shell });
+	server.active = [summary("root", { status: "waiting", pendingBackgroundTasks: [{ taskId: "task", kind: "subagent" }] })];
+	shell.put({ id: "root", pendingRuntimeRequest: null, pendingBackgroundTasks: [{ taskId: "task", kind: "subagent" }] });
+	await m.refresh();
+	assert.equal(stateOf(m, "root"), "working");
+	assert.equal(m.snapshot.cards.get("root")!.background, 1);
+	shell.put({ id: "root", pendingRuntimeRequest: { kind: "approval", blocking: true }, pendingBackgroundTasks: [{ taskId: "task", kind: "subagent" }] });
+	await m.refresh();
+	assert.equal(stateOf(m, "root"), "input");
+	m.stop();
+});
+
+test("summary background tasks work without a local shell, including linked machines", () => {
+	const threads = [summary("remote", { status: "waiting", environmentId: "other", pendingBackgroundTasks: [{ taskId: "task", kind: "command" }] })];
+	assert.equal(backgroundByRoot(threads, new Map()).get("remote"), 1);
+	assert.equal(backgroundByRoot(threads, new Map([["remote", [{ taskId: "task", kind: "command" }]]])).get("remote"), 1);
 });

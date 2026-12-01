@@ -18,7 +18,9 @@ import {
 	overviewState,
 	renderActionKey,
 	renderBackKey,
+	renderDoneKey,
 	renderMachineKey,
+	renderRemoteMachineKey,
 	renderOverview,
 	renderThreadKey,
 	renderUpdatesKey,
@@ -36,6 +38,7 @@ import type { UsageMonitor } from "./t3/usage-monitor.ts";
 import type { UpdatesMonitor } from "./t3/updates-monitor.ts";
 import { MachineMonitor, machineStatOf, normalizeDiskPath, type MachineStat } from "./machine.ts";
 import { metricsOf, pace, pickMetric } from "./usage.ts";
+import { RemoteMachineMonitor } from "./remote-machine.ts";
 import { pendingUpdates } from "./updates.ts";
 
 export { DEFAULT_MESSAGES } from "./model.ts";
@@ -55,14 +58,16 @@ export type KeySettings = {
 	style?: "bar" | "ring" | KeyStyle;
 	stat?: MachineStat | "load";
 	path?: string;
+	host?: string;
 	action?: ThreadActionName;
 	index?: number;
 	tap?: OverviewTap;
 };
 
-export type KeyKind = "thread" | "overview" | "usage" | "machine" | "updates" | "back" | "action";
+export type KeyKind = "thread" | "overview" | "done" | "usage" | "machine" | "remote-machine" | "updates" | "back" | "action";
 
 const machineStat = (s: KeySettings): MachineStat => machineStatOf(s.stat);
+const remoteHost = (s: KeySettings): string => typeof s.host === "string" ? s.host : "";
 /** Machine and Updates keys: the big, glanceable look, or the detailed one (default). */
 const keyStyle = (s: KeySettings): KeyStyle => (s.style === "glance" ? "glance" : "detailed");
 
@@ -150,6 +155,7 @@ export class Deck {
 	readonly #usage: UsageMonitor;
 	readonly #commands: ThreadCommands;
 	readonly #machine: MachineMonitor;
+	readonly #remoteMachine: RemoteMachineMonitor;
 	readonly #updates: UpdatesMonitor | undefined;
 	readonly #host: DeckHost;
 	readonly #keys = new Map<string, KeyEntry>();
@@ -175,16 +181,18 @@ export class Deck {
 	#ticker: NodeJS.Timeout | undefined;
 	#tickAt: number | undefined;
 
-	constructor(monitor: Monitor, usage: UsageMonitor, commands: ThreadCommands, host: DeckHost = defaultHost, machine: MachineMonitor = new MachineMonitor(), updates?: UpdatesMonitor) {
+	constructor(monitor: Monitor, usage: UsageMonitor, commands: ThreadCommands, host: DeckHost = defaultHost, machine: MachineMonitor = new MachineMonitor(), updates?: UpdatesMonitor, remoteMachine: RemoteMachineMonitor = new RemoteMachineMonitor()) {
 		this.#monitor = monitor;
 		this.#usage = usage;
 		this.#commands = commands;
 		this.#machine = machine;
+		this.#remoteMachine = remoteMachine;
 		this.#updates = updates;
 		this.#host = host;
 		monitor.on("change", () => this.#relayout());
 		usage.on("change", () => this.#render());
 		machine.on("change", () => this.#render((e) => e.kind === "machine"));
+		remoteMachine.on("change", () => this.#render((e) => e.kind === "remote-machine"));
 		updates?.on("change", () => this.#render((e) => e.kind === "updates"));
 	}
 
@@ -234,13 +242,17 @@ export class Deck {
 		const entry = this.#keys.get(id);
 		if (!entry) return;
 		entry.settings = settings;
-		if (entry.kind === "machine") this.#syncMachine();
+		if (entry.kind === "machine" || entry.kind === "remote-machine") this.#syncMachine();
 		this.#render();
 	}
 
 	/** Limit windows T3 currently reports, for the Usage key picker. */
-	usageMetrics(): { key: string; label: string; provider: string; used: number }[] {
-		return metricsOf(this.#usage.snapshot.providers).map((m) => ({ key: m.key, label: m.label, provider: m.provider, used: Math.round(m.window.usedPercent) }));
+	usageMetrics(): { key: string; label: string; provider: string; left: number }[] {
+		return metricsOf(this.#usage.snapshot.providers).map((m) => ({ key: m.key, label: m.label, provider: m.provider, left: Math.round(100 - pace(m.window, Date.now()).used) }));
+	}
+
+	remoteMachineHosts(): Promise<{ id: string; name: string }[]> {
+		return this.#remoteMachine.listHosts();
 	}
 
 	#syncUsage(): void {
@@ -248,11 +260,12 @@ export class Deck {
 		this.#updates?.setWanted([...this.#keys.values()].some((k) => k.kind === "updates"));
 	}
 
-	/** Sample this Mac only while a Machine key is on a deck, and only the disks those keys show. */
+	/** Sample only the local disks and remote hosts visible on the deck. */
 	#syncMachine(): void {
 		const keys = [...this.#keys.values()].filter((k) => k.kind === "machine");
 		const paths = new Set(keys.filter((k) => machineStat(k.settings) !== "cpu" && machineStat(k.settings) !== "memory").map((k) => normalizeDiskPath(k.settings.path)));
 		this.#machine.setWanted(keys.length > 0, paths);
+		this.#remoteMachine.setWanted([...this.#keys.values()].filter(k => k.kind === "remote-machine").map(k => remoteHost(k.settings)));
 	}
 
 	/** Thread shown on a key right now. */
@@ -403,9 +416,17 @@ export class Deck {
 				this.#updates?.refresh();
 				return entry.action.showOk();
 			}
+			case "remote-machine":
+				this.#remoteMachine.refresh(remoteHost(entry.settings));
+				return entry.action.showOk();
 			case "machine":
 				// A disk key shows that folder in Finder; the others open Activity Monitor.
 				return this.#launch(entry, Promise.resolve(machineStat(entry.settings) === "disk" ? [normalizeDiskPath(entry.settings.path)] : ACTIVITY_MONITOR));
+			case "done": {
+				if (!this.#online) return this.#openT3(entry);
+				const target = this.#monitor.snapshot.visible.filter(c => c.state === "done").sort((a, b) => b.updatedAt - a.updatedAt)[0];
+				return target ? this.#open(entry, target) : entry.action.showOk();
+			}
 			case "overview": {
 				if (!this.#online) return this.#openT3(entry);
 				// Open the full page of thread tiles, like a folder; that dismisses nothing.
@@ -620,10 +641,14 @@ export class Deck {
 			}
 			case "updates":
 				return { markup: renderUpdatesKey(this.#updates?.snapshot ?? { ok: false, detail: "Loading…", providers: [], fetchedAt: 0 }, keyStyle(entry.settings)) };
+			case "remote-machine":
+				return { markup: renderRemoteMachineKey(this.#remoteMachine.snapshot(remoteHost(entry.settings)), machineStat(entry.settings), entry.settings.path) };
 			case "machine":
 				return {
 					markup: renderMachineKey({ stat: machineStat(entry.settings), sample: this.#machine.snapshot, path: normalizeDiskPath(entry.settings.path), style: keyStyle(entry.settings) }),
 				};
+			case "done":
+				return { markup: renderDoneKey(countStates(snapshot).done, snapshot.connection) };
 			case "overview": {
 				const counts = countStates(snapshot);
 				const holding = entry.holdable && !entry.held && pressedFor !== undefined;

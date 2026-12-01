@@ -32,6 +32,10 @@ export interface ThreadSummary {
 	model?: string;
 	providerInstanceId?: string;
 	itemCount?: number;
+	/** Explicit pending runtime requests, from the live shell or a thread read. */
+	pendingRequestCount?: number;
+	/** Work T3 is waiting for after the provider turn, rather than a user response. */
+	pendingBackgroundTasks?: { taskId: string; kind: string; description?: string; childThreadId?: string }[];
 	createdAt: string;
 	updatedAt: string;
 	/** Set by the plugin for threads in a linked environment (another machine); absent for this machine's. */
@@ -178,13 +182,13 @@ export function buildCards(threads: readonly ThreadSummary[], opts: BuildOptions
 		if (!card) continue;
 		const updated = Date.parse(t.updatedAt) || 0;
 		if (updated > card.updatedAt) card.updatedAt = updated;
-		if (isWaiting(t.status)) {
+		if (isWaitingForInput(t)) {
 			card.subagentsWaiting++;
 			if (STATE_RANK.input < STATE_RANK[card.state]) {
 				card.state = "input";
 				card.inputFromSubagent = true;
 			}
-		} else if (isWorking(t.status)) {
+		} else if (isWorking(t.status) || isWaiting(t.status)) {
 			card.subagentsWorking++;
 			if (STATE_RANK.working < STATE_RANK[card.state]) card.state = "working";
 		}
@@ -197,8 +201,14 @@ export function buildCards(threads: readonly ThreadSummary[], opts: BuildOptions
 	return cards;
 }
 
+/** Requests can stay open while MCP reports "running"; background-only waits need no input. */
+function isWaitingForInput(t: ThreadSummary): boolean {
+	return (t.pendingRequestCount ?? 0) > 0 || (isWaiting(t.status) && (!t.pendingBackgroundTasks?.length || t.pendingRequestCount !== 0));
+}
+
 function ownState(t: ThreadSummary, opts: BuildOptions): CardState {
-	if (isWaiting(t.status)) return "input";
+	if (isWaitingForInput(t)) return "input";
+	if (isWaiting(t.status)) return "working";
 	if (isWorking(t.status)) return "working";
 	const unseen = opts.acked.get(t.threadId) !== ackKeyOf(t);
 	if (t.status === "failed" && opts.flashOnFailed && unseen) return "failed";

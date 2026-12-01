@@ -42,6 +42,11 @@ export class ThreadKey extends T3KeyAction {
 	protected readonly kind = "thread";
 }
 
+@action({ UUID: "io.github.hsalazr.deck-for-t3code.done" })
+export class DoneKey extends T3KeyAction {
+	protected readonly kind = "done";
+}
+
 @action({ UUID: "io.github.hsalazr.deck-for-t3code.overview" })
 export class OverviewKey extends T3KeyAction {
 	protected readonly kind = "overview";
@@ -61,6 +66,20 @@ export class BackKey extends T3KeyAction {
 @action({ UUID: "io.github.hsalazr.deck-for-t3code.thread-action" })
 export class ThreadActionKey extends T3KeyAction {
 	protected readonly kind = "action";
+}
+
+@action({ UUID: "io.github.hsalazr.deck-for-t3code.remote-machine" })
+export class RemoteMachineKey extends T3KeyAction {
+	protected readonly kind = "remote-machine";
+
+	override onDidReceiveSettings(ev: DidReceiveSettingsEvent<KeySettings>): void {
+		runtime.deck?.updateSettings(ev.action.id, ev.payload.settings);
+	}
+
+	override async onSendToPlugin(ev: SendToPluginEvent<JsonValue, KeySettings>): Promise<void> {
+		if ((ev.payload as { type?: string } | null)?.type !== "listHosts" || !runtime.deck) return;
+		await streamDeck.ui.sendToPropertyInspector({ type: "hosts", hosts: await runtime.deck.remoteMachineHosts() });
+	}
 }
 
 /** This Mac's load, memory or disk space. Reads the OS, not T3 Code. */

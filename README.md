@@ -28,6 +28,8 @@ See who's working, who needs you, who's done. Glance, tap, move on.
 
 **macOS only.** Needs [T3 Code](https://t3.codes) installed and running on the same Mac.
 
+**Linux machine telemetry:** download the Linux collector and matching macOS plugin installer. [Fork releases](https://github.com/Nortus222/deck-for-t3code/releases)
+
 [Website](https://hsalazr.github.io/deck-for-t3code/) · [Download](https://github.com/hsalazr/deck-for-t3code/releases/latest) · [Report a bug](https://github.com/hsalazr/deck-for-t3code/issues) · [Discussions](https://github.com/hsalazr/deck-for-t3code/discussions) · [Sponsor](https://github.com/sponsors/hsalazr)
 
 <sub>Not affiliated with or endorsed by T3 Tools Inc. T3 Code is a trademark of its respective owner.</sub>
@@ -49,7 +51,7 @@ See who's working, who needs you, who's done. Glance, tap, move on.
 - **Updates key.** Whether T3 Code or a provider CLI (Claude, Codex…) has an update waiting.
 - **Context bar.** A thin bar along the bottom edge shows how full the thread's context window is.
 - **Your other machines too.** With T3 Code's **Linked environments** (Settings → Labs) turned on, threads on your linked machines show up alongside this Mac's.
-- **Private.** Talks only to T3 Code on your Mac. No account, no telemetry.
+- **Private.** The plugin connects to T3 Code on your Mac. Optional Remote Machine keys read collectors you configure on your tailnet.
 
 ## Requirements
 
@@ -62,9 +64,11 @@ See who's working, who needs you, who's done. Glance, tap, move on.
 
 **From the Stream Deck Marketplace:** coming soon. For now, use a release.
 
-**From a release:** download the `.streamDeckPlugin` file from [GitHub Releases](https://github.com/hsalazr/deck-for-t3code/releases) and double-click it.
+**For Linux machine telemetry:** download the `.streamDeckPlugin` from the fork release and double-click it on your Mac. The same release has standalone Linux collectors for `amd64` and `arm64`. [Fork releases](https://github.com/Nortus222/deck-for-t3code/releases)
 
-To check a download was built by this repo's release workflow, run `gh attestation verify <file> --repo hsalazr/deck-for-t3code` (needs the [GitHub CLI](https://cli.github.com)), or compare its SHA-256 with `SHA256SUMS.txt` on the same release (`shasum -a 256 <file>`).
+**Upstream releases:** download the `.streamDeckPlugin` and double-click it. [Upstream releases](https://github.com/hsalazr/deck-for-t3code/releases)
+
+Compare the download's SHA-256 with `SHA256SUMS.txt` from its release (`shasum -a 256 <file>`). For upstream releases, you can also verify the build attestation with `gh attestation verify <file> --repo hsalazr/deck-for-t3code`.
 
 **Nightly:** the [`nightly` pre-release](https://github.com/hsalazr/deck-for-t3code/releases/tag/nightly) is rebuilt from `main` whenever new plugin code lands there, so fixes land there before the next release. It installs over the stable plugin (same keys and settings) and has the higher version (`1.0.0.N` after `1.0.0`); install a stable release over it to go back. It has passed CI, nothing more.
 
@@ -124,7 +128,7 @@ Place as many as you like. Threads fill the Thread keys from top-left to bottom-
 
 ### Overview
 
-Counts threads that need you (needs-you plus failed), are working (background-only waits included), or are done, and shows `+N` for threads this deck's Thread keys can't show. The whole tile takes the most important state: failed (red blink), needs you (amber blink), done (solid green), agents working (blue spinner), only background work (white spinner), idle.
+Shows a large count of threads that need you (needs-you plus failed), or the working count when none need you. `ALL CLEAR` appears when neither count is positive. Working (including background-only waits) and unseen done counts sit below. The count includes eligible local and linked-machine threads even when they do not fit on physical Thread keys. The background stays dark; attention uses amber or red, working uses blue, and all clear uses green.
 
 - **Tap:** open the T3 Threads page; that tap never clears anything. On decks without a bundled page, jump to the most urgent thread instead.
 - **Hold:** after a quarter of a second the key shows "Hold to clear all" with a progress bar. At 0.8 s every done and failed highlight is dismissed. Letting go before 0.8 s cancels.
@@ -163,11 +167,23 @@ Opened by holding a Thread key. It acts on that one thread.
 
 Lines beyond a deck's maximum are ignored on that deck. On Neo and Mini there is no Open key (tap the thread key), and Mini has no tomorrow-9:00 snooze. On decks without a bundled page, Thread, Overview, Usage, Machine and Updates keys work as usual; Overview jumps to the most urgent thread, and a long press on a Thread key clears its highlight. The Stream Deck + dials and touch strip aren't used.
 
+Background-only waits count as working, not "needs you". A question or approval still takes priority; for linked machines the plugin checks pending requests on active threads, including providers that stay running while a question is open.
+
+### Remote Machine
+
+The **Remote Machine** action shows CPU, RAM and disk usage from Windows and Linux collectors on your tailnet. Pick a machine in the key's **Host** field. In **Disk**, enter a Windows drive letter such as `D:` or the exact Linux mount path such as `/mnt/Data`. Leave it blank to use the host's default disk. Tap to refresh. If a collector is unreachable or its data is stale, that host's keys say `Offline`.
+
+See the [collector setup guide](collectors/README.md) to run a collector and add it to the Mac plugin's local host list. Existing single-host configs and keys that use the default host are supported.
+
+### Done
+
+A separate bold count of completed threads with unseen results across this Mac and linked machines. Tap to open the most recently updated done thread and dismiss its highlight. At zero, the key says `No unseen results` and tapping does nothing. Completions from before the plugin started are not counted, just like the summary's done count.
+
 ### Usage
 
-One usage limit (weekly, per model, 5-hour: whatever T3 Code reports for your providers). Pick it and a style in the key settings. The tile shows percent used, a bar with a white tick at *even pace* (the share of the window that has passed), how far ahead or under pace you are, and time to reset (`resets in 3d 8h`). Within 3 points counts as on pace. Tap to refresh now. If T3 Code goes away the numbers turn grey and the tile says "stale".
+One usage limit (weekly, per model, 5-hour: whatever T3 Code reports for your providers). Pick it and a style in the key settings. The tile shows percent left for this Mac, matching T3 Code, and a remaining-allowance bar with a white tick at *even pace* (the share of the window remaining), how far ahead or under pace you are, and time to reset (`resets in 3d 8h`). Within 3 points counts as on pace. Tap to refresh now. If T3 Code goes away the numbers turn grey and the tile says "stale".
 
-The bar's fill is green under pace, blue on pace, amber ahead and red from 90% used; the pace line turns red when you're more than 15 points ahead, and the big number goes amber from 75% and red from 90%.
+The bar's fill is green under pace, blue on pace, amber ahead and red from 90% used; the pace line turns red when you're more than 15 points ahead, and the big number goes amber from 75% used and red from 90% used.
 
 **Style: Ring** draws one segment per day for weekly limits or per hour for a 5-hour limit, filling clockwise from the top, with the percentage in the middle. Fill colour shows pace: green under, blue on pace, amber ahead, red when more than 15 points ahead or at 90% or more.
 
@@ -211,7 +227,7 @@ Whether **T3 Code** or a provider CLI it runs (Claude, Codex…) has an update w
 
 ## Settings
 
-Open any key's settings (Property Inspector). The status row at the top says whether the plugin is connected. Everything except the Overview key's tap, the Usage key's limit and style, the Machine key's stat, style and disk, and the Updates key's style is shared by all keys.
+Open a key's Property Inspector to change its settings. On keys with a status row, it shows whether the plugin is connected to T3 Code. The options below are shared by all keys except where a key is named.
 
 - **Tap** (Overview key): *Open the T3 Threads page* (default) or *Open the most urgent thread*; see [Overview](#overview).
 
@@ -229,25 +245,26 @@ Open any key's settings (Property Inspector). The status row at the top says whe
 - **Sign out / revoke tokens:** click twice to confirm. Revokes every token the plugin minted and deletes them from your Mac. Nothing is minted again until you press **Sign in again** (the same button) or restart the plugin. The result line says `Signed out`, or `Signed out — N token(s) will be revoked later` when T3 Code was unreachable for some revokes (they are retried when T3 Code is back and each time the plugin starts).
 - **Usage key:** which limit (default: the weekly one) and Bar or Ring.
 - **Machine key:** Summary, CPU, Memory pressure or Disk space; Detailed or Glance; and for Summary and Disk space, which disk (blank: the startup disk).
+- **Remote Machine key.** Choose the host, the metric to show and the disk for Summary or Free disk space.
 - **Updates key:** Detailed or Glance.
 
 ## How it talks to T3 Code
 
-The plugin talks only to the T3 Code server on your Mac, found through T3 Code's own runtime file (`userdata/server-runtime.json` under your T3 home, `~/.t3` by default, or a custom build's folder next to it, see **T3 home:** above). It never contacts anything else.
+The plugin connects to T3 Code through the server on your Mac. It finds the server through T3 Code's runtime file (`userdata/server-runtime.json` under your T3 home, `~/.t3` by default, or a custom build's folder next to it).
 
 - **Live updates.** The plugin keeps a stream open to the T3 Code server over a local WebSocket, the same one T3 Code's own sidebar uses. It reports background work, running turns, open questions and approvals, when you last visited a thread, and usage-limit pauses.
 - **Thread list.** The titles, statuses and parent/child links come from T3 Code's local MCP endpoint. When the live stream reports a change, the plugin re-reads the list within a fraction of a second, but no more often than "Refresh every". Both lists are also reconciled every 30 seconds regardless. If the live stream drops, the plugin polls every "Refresh every" until it is back (2, 5 or 10 s in the settings; the plugin accepts 2 to 30 s). While T3 is unreachable it retries every 5 seconds when T3 isn't running, and backs off from 5 to 30 seconds on other errors.
 - **Context size.** Only for threads that are on a key (or are the one open on a Thread Actions page); a value is kept for 10 minutes after a thread leaves the keys, so flipping between pages does not refetch. The plugin asks T3 Code for a bounded snapshot of a thread (not its full timeline), keeps just the two context numbers, and asks once when a thread first appears on a key, again when its run ends, and at most every 2 minutes while it works. One request at a time; failures back off from 10 seconds to 5 minutes.
-- **Usage limits.** Only while a Usage key is on a deck. Every 5 minutes, backing off to at most 20 while T3 Code reports the same check time, with a retry after 30 seconds on failure. A tap on the key refreshes at once.
+- **Usage limits.** Only while a Usage key is on a deck. Every 30 seconds, reading T3 Code's cached usage limits, with a retry after 30 seconds on failure. A tap on the key refreshes at once.
 - **Machine keys** don't involve T3 Code. Only while one is on a deck, every 5 seconds, the plugin reads per-core CPU times and load averages from Node's `os` module, memory with `/usr/sbin/sysctl -n kern.memorystatus_level kern.memorystatus_vm_pressure_level vm.swapusage`, and each disk those keys show with `statfs`. Once, when the first Machine key appears, it reads the core layout with `/usr/sbin/ioreg -rd1 -c IOPlatformDevice` and `/usr/sbin/sysctl hw.perflevel*`. See [How the Machine key measures](#how-the-machine-key-measures).
 - **Updates.** Only while an Updates key is on a deck, every 30 minutes (a minute after a failure, at once on a tap): `server.getConfig` for T3 Code's version and its provider update checks, and `server.getNpmRelease` for the newest T3 Code release on your channel, both over the read-only live-status token. T3 Code's server does the npm lookup.
 - **Thread Actions** send the same commands T3 Code's UI sends (interrupt a run, snooze, settle, send a message).
 - **Opening a thread** uses macOS `open` with a `t3code://` link (or opens the T3 Code app).
-- **Linked machines.** If **Linked environments** is on in T3 Code (Settings → Labs), the plugin asks this Mac's T3 Code server for its links, and lists each reachable machine's threads and project names through that same local server, which forwards the request over its own link. The plugin never connects to another machine itself. Linked machines are polled: a machine with something running every 3 seconds, an idle one every 10, and its other threads every 30 or as soon as a run there finishes. When a thread there finishes a turn, the plugin also asks T3 once whether background work still holds it (subagents, or commands and monitors its agent said it waits for), and keeps asking while it does, so the key shows the white spinner and a `background` chip, not done. A command the agent just left running, such as a dev server, doesn't count there, and neither does a pull request watch. Linked machines have no live stream, so their keys don't say what the thread waits on and have no "Seen in T3", usage-limit pause or context bar. A machine that stops answering keeps its keys for 2 minutes, then they go. With the setting off, only this Mac's threads show.
+- **Linked machines.** If **Linked environments** is on in T3 Code (Settings → Labs), the plugin asks this Mac's T3 Code server for its links, and lists each reachable machine's threads and project names through that same local server, which forwards the request over its own link. Linked machines are polled: a machine with something running every 3 seconds, an idle one every 10, and its other threads every 30 or as soon as a run there finishes. When a thread there finishes a turn, the plugin also asks T3 once whether background work still holds it (subagents, or commands and monitors its agent said it waits for), and keeps asking while it does, so the key shows the white spinner and a `background` chip, not done. A command the agent just left running, such as a dev server, doesn't count there, and neither does a pull request watch. Linked machines have no live stream, so their keys don't say what the thread waits on and have no "Seen in T3", usage-limit pause or context bar. A machine that stops answering keeps its keys for 2 minutes, then they go. With the setting off, only this Mac's threads show.
 
 ## Privacy & security
 
-The plugin sends nothing off your Mac. (If you turn on T3 Code's Linked environments, T3 Code itself fetches your linked machines' thread lists for the plugin over its own link.) There is no server, no account, no analytics, no telemetry and no crash reporting. Thread titles, project names and statuses are held in memory to draw the keys; the only things the plugin writes to disk are its tokens (plus a list of tokens still to revoke) and Stream Deck's own log files, and logs are scrubbed of anything that looks like a token.
+T3 Code requests stay on your Mac. With Linked environments enabled, T3 Code fetches remote thread lists over its own links. Optional [Remote Machine](#remote-machine) keys send credential-free metrics requests to collectors configured on your Mac. The plugin has no server, account, analytics or crash reporting. It holds thread titles, project names and statuses in memory to draw the keys. It writes only its tokens, the list of tokens still to revoke and Stream Deck log files with token-like strings scrubbed.
 
 The plugin uses **up to three tokens**, minted with your local `t3` CLI and stored in `~/Library/Application Support/io.github.hsalazr.deck-for-t3code/` (folder mode 0700, files mode 0600, outside the plugin folder so they survive updates):
 

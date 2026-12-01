@@ -1,0 +1,7 @@
+{
+  "name": "Build Box",
+  "listenAddress": "100.70.40.30",
+  "allowedAddress": "100.70.40.10",
+  "port": 17864,
+  "mounts": ["/"]
+}

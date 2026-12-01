@@ -713,3 +713,98 @@ test("updates key: polled only while shown; a tap opens T3 Code when something i
 		d.dispose();
 	}
 });
+
+test("Done tile counts local and remote unseen completions and opens the newest", async () => {
+	const done = add("done", fakeAction("done", 1));
+	monitor.setCards([
+		card("input", { state: "input", updatedAt: 300 }),
+		card("old", { state: "done", updatedAt: 100 }),
+		card("remote", { state: "done", environmentId: "other", updatedAt: 200 }),
+		card("running", { state: "working" }),
+	]);
+	await flush();
+	assert.ok(done.last().includes(">2<") && done.last().includes(">DONE<"));
+	await press(done, 100);
+	assert.deepEqual(monitor.calls, ["ack:remote"]);
+	assert.ok(host.opened[0]!.at(-1)!.includes("remote"));
+	assert.deepEqual(host.switches, []);
+});
+
+test("Done tile is zero with no unseen results and never opens an input thread", async () => {
+	const done = add("done", fakeAction("done", 1));
+	monitor.setCards([card("input", { state: "input" })]);
+	await flush();
+	assert.ok(done.last().includes(">0<") && done.last().includes("No unseen results"));
+	await press(done, 100);
+	assert.deepEqual(host.opened, []);
+	assert.deepEqual(monitor.calls, []);
+});
+
+test("remote Machine keys select their own host, disk, and tap refresh", async () => {
+	const { RemoteMachineMonitor } = await import("../src/remote-machine.ts");
+	const requests: string[] = [];
+	const windows = "http://windows.example/metrics";
+	const linux = "http://linux.example/metrics";
+	let delayLinux: Promise<void> | undefined;
+	const remote = new RemoteMachineMonitor({
+		readConfig: async () => ({ defaultHost: "windows", hosts: { windows: { name: "Vega", endpoint: windows }, linux: { name: "Atlas", endpoint: linux } } }),
+		request: async url => {
+			requests.push(String(url));
+			const isWindows = url === windows;
+			if (!isWindows) await delayLinux;
+			return Response.json({
+				version: 1, name: isWindows ? "Vega" : "Atlas", sampledAt: Date.now(), cpuPercent: 25, cpuCount: 16,
+				memory: { totalBytes: 16e9, availableBytes: 2e9 },
+				disks: [{ drive: isWindows ? "D:" : "/mnt/Data", totalBytes: 1000e9, freeBytes: 600e9 }],
+			});
+		},
+	});
+	const remoteDeck = new Deck(monitor as unknown as Monitor, new FakeUsage() as unknown as UsageMonitor, commands as unknown as ThreadCommands, host, undefined, undefined, remote);
+	const key = fakeAction("remote-machine", 0);
+	const other = fakeAction("other-machine", 1);
+	try {
+		remote.start();
+		remoteDeck.add("remote-machine", key as never, { stat: "disk", path: "d:\\" });
+		await flush();
+		assert.deepEqual(requests, [windows]);
+		assert.match(key.last(), /VEGA D:.*>600</);
+
+		remoteDeck.updateSettings(key.id, { host: "linux", stat: "disk", path: "/mnt/Data" });
+		assert.doesNotMatch(key.last(), /VEGA/);
+		remoteDeck.add("remote-machine", other as never, { host: "windows", stat: "cpu" });
+		await flush();
+		assert.match(key.last(), /ATLAS \/mnt\/Data.*>600</);
+		assert.match(other.last(), /VEGA CPU/);
+		requests.length = 0;
+		remoteDeck.keyDown(key.id);
+		await remoteDeck.keyUp(key.id);
+		await flush();
+		assert.deepEqual(requests, [linux]);
+		assert.deepEqual(host.opened, []);
+
+		let releaseLinux!: () => void;
+		delayLinux = new Promise(resolve => { releaseLinux = resolve; });
+		remoteDeck.keyDown(key.id);
+		await remoteDeck.keyUp(key.id);
+		await flush();
+		assert.deepEqual(requests, [linux, linux]);
+		remoteDeck.updateSettings(key.id, { host: "windows", stat: "cpu" });
+		await flush();
+		assert.match(key.last(), /VEGA CPU/);
+		releaseLinux();
+		await flush();
+		assert.match(key.last(), /VEGA CPU/);
+
+		remoteDeck.updateSettings(key.id, JSON.parse('{"host": 42, "path": 42}'));
+		await flush();
+		assert.match(key.last(), /VEGA/);
+
+		remoteDeck.remove(other.id);
+		remoteDeck.remove(key.id);
+		await advance(5000, 5000);
+		assert.deepEqual(requests, [linux, linux]);
+	} finally {
+		remote.stop();
+		remoteDeck.dispose();
+	}
+});

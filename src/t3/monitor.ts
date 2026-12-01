@@ -778,7 +778,10 @@ export class Monitor extends EventEmitter<{ change: [Snapshot]; log: [string] }>
 				if (seenAfterRun(extras.lastVisitedAt, extras.latestRunCompletedAt)) this.#acked.set(t.threadId, ackKeyOf(t));
 			}
 		}
-		const threads = shell ? reparent(this.#threads, (id) => shell.rootOf(id)) : this.#threads;
+		const threads = shell ? reparent(this.#threads, (id) => shell.rootOf(id)).map((t) => {
+			const extras = shell.extras(t.threadId);
+			return extras && !t.environmentId ? { ...t, pendingRequestCount: extras.pendingInput ? 1 : 0 } : t;
+		}) : this.#threads;
 		const pending = shell?.pendingByRoot() ?? new Map<string, PendingTask[]>();
 		for (const id of linkedBackground(threads, this.#remotes.held())) pending.set(id, [LINKED_BACKGROUND]);
 		const background = backgroundByRoot(threads, pending);
@@ -955,8 +958,16 @@ export function linkedBackground(threads: readonly ThreadSummary[], held: Readon
 /** Root → number of background tasks, minus children whose own thread status already counts them. */
 export function backgroundByRoot(threads: readonly ThreadSummary[], pending: ReadonlyMap<string, readonly PendingTask[]>): Map<string, number> {
 	const out = new Map<string, number>();
+	const byId = new Map(threads.map((t) => [t.threadId, t] as const));
 	const statusOf = new Map(threads.map((t) => [t.threadId, t.status] as const));
-	for (const [root, tasks] of pending) {
+	const reported = new Map<string, readonly PendingTask[]>(pending);
+	// Linked machines have no local shell stream; their MCP summaries carry tasks too.
+	for (const t of threads) {
+		const root = rootOf(t.threadId, byId);
+		if (pending.has(root) || !t.pendingBackgroundTasks?.length) continue;
+		reported.set(root, [...(reported.get(root) ?? []), ...t.pendingBackgroundTasks]);
+	}
+	for (const [root, tasks] of reported) {
 		const n = tasks.filter((task) => !(task.childThreadId && isActive(statusOf.get(task.childThreadId) ?? ""))).length;
 		if (n > 0) out.set(root, n);
 	}

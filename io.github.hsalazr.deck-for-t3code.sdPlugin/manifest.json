@@ -60,10 +60,27 @@
 			]
 		},
 		{
+			"Name": "Done",
+			"UUID": "io.github.hsalazr.deck-for-t3code.done",
+			"Icon": "imgs/actions/overview/icon",
+			"Tooltip": "Counts unseen completed threads across local and linked machines. Tap to open the newest result.",
+			"PropertyInspectorPath": "ui/done.html",
+			"Controllers": [
+				"Keypad"
+			],
+			"SupportedInMultiActions": false,
+			"States": [
+				{
+					"Image": "imgs/actions/overview/key",
+					"ShowTitle": false
+				}
+			]
+		},
+		{
 			"Name": "Usage",
 			"UUID": "io.github.hsalazr.deck-for-t3code.usage",
 			"Icon": "imgs/actions/usage/icon",
-			"Tooltip": "One usage limit (weekly, weekly per model, 5-hour…) with an ahead/behind-pace marker. Press to refresh.",
+			"Tooltip": "One usage limit (weekly, weekly per model, 5-hour\u2026) with an ahead/behind-pace marker. Press to refresh.",
 			"PropertyInspectorPath": "ui/usage.html",
 			"Controllers": [
 				"Keypad"
@@ -94,10 +111,27 @@
 			]
 		},
 		{
+			"Name": "Remote Machine",
+			"UUID": "io.github.hsalazr.deck-for-t3code.remote-machine",
+			"Icon": "imgs/actions/machine/icon",
+			"Tooltip": "CPU, RAM and disk space from a Windows or Linux machine on your tailnet. Tap to refresh.",
+			"PropertyInspectorPath": "ui/remote-machine.html",
+			"Controllers": [
+				"Keypad"
+			],
+			"SupportedInMultiActions": false,
+			"States": [
+				{
+					"Image": "imgs/actions/machine/key",
+					"ShowTitle": false
+				}
+			]
+		},
+		{
 			"Name": "Updates",
 			"UUID": "io.github.hsalazr.deck-for-t3code.updates",
 			"Icon": "imgs/actions/updates/icon",
-			"Tooltip": "Whether T3 Code or a provider CLI (Claude, Codex…) has an update waiting. Tap to open T3 Code when one is, or to check again.",
+			"Tooltip": "Whether T3 Code or a provider CLI (Claude, Codex\u2026) has an update waiting. Tap to open T3 Code when one is, or to check again.",
 			"PropertyInspectorPath": "ui/updates.html",
 			"Controllers": [
 				"Keypad"

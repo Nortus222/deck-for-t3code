@@ -247,3 +247,33 @@ test("a main thread that finished while its subagents still run stays working, n
 	// Failed and needs-you still win over working.
 	assert.equal(buildCards([thread("f", "failed"), thread("k2", "running", { parentThreadId: "f" })], opts).get("f")!.state, "failed");
 });
+
+test("MCP waiting on a reported background task does not need the user", () => {
+	for (const kind of ["subagent", "command"]) {
+		const cards = buildCards([thread("root", "waiting", {
+			pendingRequestCount: 0, pendingBackgroundTasks: [{ taskId: "task", kind }],
+		})], opts);
+		assert.equal(cards.get("root")!.state, "working");
+	}
+});
+
+test("a subagent waiting on its own background work keeps its root working", () => {
+	const cards = buildCards([
+		thread("root", "idle"),
+		thread("child", "waiting", { parentThreadId: "root", pendingRequestCount: 0, pendingBackgroundTasks: [{ taskId: "task", kind: "command" }] }),
+	], opts);
+	assert.equal(cards.get("root")!.state, "working");
+	assert.equal(cards.get("root")!.subagentsWaiting, 0);
+	assert.equal(cards.get("root")!.subagentsWorking, 1);
+});
+
+test("a pending request needs attention even while the provider stays running", () => {
+	const own = buildCards([thread("root", "running", { pendingRequestCount: 1 })], opts);
+	assert.equal(own.get("root")!.state, "input");
+	const folded = buildCards([
+		thread("root", "running"),
+		thread("child", "running", { parentThreadId: "root", pendingRequestCount: 1 }),
+	], opts);
+	assert.equal(folded.get("root")!.state, "input");
+	assert.equal(folded.get("root")!.inputFromSubagent, true);
+});

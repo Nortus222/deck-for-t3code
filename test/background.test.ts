@@ -57,10 +57,10 @@ test("overview priority: failed > needs you > done > working > background > idle
 	assert.equal(overviewState(c({ working: 1, background: 1 })), "background");
 	assert.equal(overviewState(c({ idle: 5 })), "idle");
 	const frames = (counts: ReturnType<typeof c>) => new Set([0, 300, 600, 900, 1200].map((now) => renderOverview({ connection: { kind: "ok" }, counts, overflow: 0, animation: "smooth", now })));
-	const done = frames(c({ done: 1, working: 2 }));
+	const done = frames(c({ done: 1 }));
 	assert.equal(done.size, 1, "done is steady");
-	assert.ok([...done][0]!.includes('fill="#00E069"'), "solid green");
+	assert.ok([...done][0]!.includes('fill="#101317"') && [...done][0]!.includes('>ALL CLEAR<'), "done alone does not require attention");
 	assert.ok(frames(c({ failed: 1 })).size > 1, "failed blinks");
 	assert.ok(frames(c({ input: 1 })).size > 1, "needs you blinks");
-	assert.ok([...frames(c({ working: 1, background: 1 }))][0]!.includes('stroke="#F4F5F7"'), "white orbit");
+	assert.ok([...frames(c({ working: 1, background: 1 }))][0]!.includes('>1 working · 0 done<'), "background waits stay in the working footer");
 });

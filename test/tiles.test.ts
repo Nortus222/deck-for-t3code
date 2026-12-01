@@ -90,7 +90,7 @@ const counts = (o: Partial<Record<"input" | "failed" | "done" | "working" | "bac
 const overview = (c: ReturnType<typeof counts>, extra: Partial<Parameters<typeof renderOverview>[0]> = {}) =>
 	renderOverview({ connection: ok, counts: c, overflow: 0, animation: "smooth", now: 0, ...extra });
 
-test("states that need you carry a glyph, not just a colour", () => {
+test("thread states that need you carry a glyph, not just a colour", () => {
 	for (const now of [0, 600]) {
 		assert.ok(render(card({ state: "input", ownStatus: "waiting" }), now).includes('id="glyph-input"'));
 		assert.ok(render(card({ state: "failed", ownStatus: "failed" }), now).includes('id="glyph-failed"'));
@@ -100,10 +100,6 @@ test("states that need you carry a glyph, not just a colour", () => {
 	assert.ok(!render(card({ state: "idle", ownStatus: "completed" })).includes("glyph-"));
 	const labelled = renderThreadKey({ card: card({ state: "failed" }), projectName: "p", connection: ok, animation: "smooth", now: 0, showLabel: true });
 	assert.ok(labelled.includes('id="glyph-failed"') && labelled.includes(">FAILED<"), "label option still works");
-	assert.ok(overview(counts({ failed: 1 })).includes('id="glyph-failed"'));
-	assert.ok(overview(counts({ input: 1 })).includes('id="glyph-input"'));
-	assert.ok(overview(counts({ done: 1 })).includes('id="glyph-done"'));
-	assert.ok(!overview(counts({ working: 2 })).includes("glyph-"));
 });
 
 test("no text below 14 px on any key", () => {
@@ -173,17 +169,29 @@ test("control characters are stripped from everything rendered", () => {
 	assert.ok(!/[\u0000-\u001F]/.test(renderActionKey({ card: card({}), connection: ok, animation: "smooth", now: 0, action: "message", message: "go\u0008 on" })));
 });
 
-test("overview counts of 2–3 digits never run into their labels", () => {
+test("bold summary shows attention independently from working and unseen results", () => {
+	const clear = overview(counts({ done: 6, idle: 3 }), { overflow: 11 });
+	assert.match(clear, /font-size="60"[^>]*>0<\/text>/);
+	assert.ok(clear.includes(">ALL CLEAR<"));
+	assert.ok(clear.includes(">0 working · 6 done<"));
+	assert.ok(!clear.includes(">+11<"));
+	const working = overview(counts({ working: 5, background: 2, done: 6 }));
+	assert.match(working, /font-size="60"[^>]*>5<\/text>/);
+	assert.ok(working.includes(">WORKING<"));
+	assert.ok(!working.includes(">ALL CLEAR<"));
+	const needs = overview(counts({ input: 2, working: 5, done: 6 }));
+	assert.match(needs, /font-size="60"[^>]*>2<\/text>/);
+	assert.ok(needs.includes(">NEED YOU<"));
+	const failed = overview(counts({ failed: 1, input: 2 }));
+	assert.match(failed, /font-size="60"[^>]*>3<\/text>/);
+	assert.ok(failed.includes('fill="#FF242F"'));
+});
+
+test("bold summary keeps large counts above their labels", () => {
 	for (const n of [7, 42, 123, 4567]) {
-		const svg = overview(counts({ input: n, working: 1, done: 0 }));
-		const number = /<text x="([\d.]+)" y="62"[^>]*text-anchor="end">(\d+)<\/text>/.exec(svg);
-		const label = /<text x="([\d.]+)" y="60"[^>]*>need you<\/text>/.exec(svg);
-		assert.ok(number && label, `n=${n}`);
-		const digits = number[2]!.length;
-		const numberLeft = Number(number[1]) - digits * 14.5;
-		assert.ok(numberLeft >= 11, `number starts inside the key (n=${n})`);
-		assert.ok(Number(label[1]) - Number(number[1]) >= 6, `gap before the label (n=${n})`);
-		assert.ok(digits <= 3, "capped at 999");
+		const svg = overview(counts({ input: n }));
+		assert.match(svg, new RegExp(`y="85"[^>]*>${Math.min(n, 999)}<`));
+		assert.match(svg, /y="108"[^>]*>NEED YOU</);
 	}
 });
 

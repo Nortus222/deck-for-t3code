@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Remote Machine</title><link rel="stylesheet" href="style.css"></head>
+<body>
+  <h3>Remote machine</h3>
+  <div class="row"><label for="host">Host</label><select id="host" disabled><option>Loading…</option></select></div>
+  <div class="row"><label for="stat">Show</label><select id="stat"><option value="summary">CPU, RAM and disk</option><option value="cpu">CPU</option><option value="memory">RAM</option><option value="disk">Free disk space</option></select></div>
+  <div id="diskSettings">
+    <div class="row"><label for="disk">Disk</label><input type="text" id="disk" placeholder="Default disk" spellcheck="false" autocomplete="off"></div>
+    <div class="hint">Enter a Windows drive such as C: or an exact Linux mount path such as /mnt/Data. Leave blank for the default disk.</div>
+  </div>
+  <div class="hint">Refreshes every 5 seconds. Tap the key to refresh its host now.</div>
+  <script src="common.js"></script>
+  <script>
+    const host = document.getElementById("host");
+    const stat = document.getElementById("stat");
+    const disk = document.getElementById("disk");
+    const diskSettings = document.getElementById("diskSettings");
+    let hosts;
+
+    function show() {
+      diskSettings.hidden = stat.value === "cpu" || stat.value === "memory";
+    }
+    function renderHosts() {
+      if (!hosts) return;
+      const saved = typeof PI.settings.host === "string" ? PI.settings.host : "";
+      host.replaceChildren(new Option("Default host", ""));
+      for (const item of hosts) host.append(new Option(item.name, item.id));
+      if (saved && !hosts.some(item => item.id === saved)) host.append(new Option(`${saved} (unavailable)`, saved));
+      host.value = saved;
+      host.disabled = false;
+    }
+
+    PI.onSettings = () => {
+      stat.value = ["cpu", "memory", "disk"].includes(PI.settings.stat) ? PI.settings.stat : "summary";
+      if (document.activeElement !== disk) disk.value = typeof PI.settings.path === "string" ? PI.settings.path : "";
+      renderHosts();
+      show();
+    };
+    PI.on("hosts", msg => { hosts = msg.hosts ?? []; renderHosts(); });
+    PI.whenReady(() => PI.toPlugin({ type: "listHosts" }));
+    host.addEventListener("change", () => PI.setSettings({ host: host.value }));
+    stat.addEventListener("change", () => { PI.setSettings({ stat: stat.value }); show(); });
+    disk.addEventListener("change", () => PI.setSettings({ path: disk.value }));
+    show();
+  </script>
+</body>
+</html>
