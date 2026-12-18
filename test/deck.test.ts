@@ -202,9 +202,9 @@ test("Usage key pairs Claude hub accounts, keeps saved rows and only shows accou
 
 		usage.set(snapshot);
 		await flush();
-		assert.match(key.last(), />1 7d<.*>(64|38)%<.*>2 7d<.*>(64|38)%</);
-		assert.match(key.last(), />64%</);
-		assert.match(key.last(), />38%</);
+		const readings = [...key.last().matchAll(/>([^<]+)<\/text>/g)].map((match) => match[1]);
+		assert.deepEqual(readings.sort(), ["38%", "64%", "resets in 3d 0h", "resets in 3d 0h"]);
+		assert.equal([...key.last().matchAll(/width="3" height="15"/g)].length, 2);
 		assert.doesNotMatch(key.last(), /example\.com|Acme Hub|>[^<]*\b(?:Max|Pro)\b|~hub:/);
 		const options = d.usageOptions(undefined, undefined);
 		const weeklyKeys = parsed.accounts.map((a) => `${a.instanceId}:seven_day`);
@@ -214,21 +214,21 @@ test("Usage key pairs Claude hub accounts, keeps saved rows and only shows accou
 
 		usage.set({ ...snapshot, providers: parsed.accounts.slice(0, 1) });
 		await flush();
-		assert.match(key.last(), />64%<.*>2 Limit<.*>—<.*>No usage data</);
+		assert.match(key.last(), />64%<.*>—<.*>No usage data</);
 		assert.doesNotMatch(key.last(), />(?:21|17|0)%</);
 
 		d.updateSettings(key.id, { style: "twoBars", metric: weeklyKeys[1] });
 		await flush();
-		assert.match(key.last(), />1 Limit<.*>—<.*>2 7d<.*>64%</);
+		assert.match(key.last(), />—<.*>64%</);
 
 		d.updateSettings(key.id, { style: "twoBars", secondMetric: weeklyKeys[1] });
 		await flush();
-		assert.match(key.last(), />1 7d<.*>64%<.*>2 Limit<.*>—</);
+		assert.match(key.last(), />64%<.*>—</);
 		assert.equal(d.usageOptions(undefined, weeklyKeys[1]).firstDefaultKey, weeklyKeys[0]);
 		const [remaining] = parsed.accounts;
 		usage.set({ ...snapshot, providers: [{ ...remaining, windows: remaining.windows.filter((w) => w.id !== "seven_day") }] });
 		await flush();
-		assert.match(key.last(), />1 Limit<.*>—<.*>2 Limit<.*>—</);
+		assert.match(key.last(), />—<.*>—</);
 		assert.doesNotMatch(key.last(), /%<\/text>/);
 		assert.equal(d.usageOptions(undefined, weeklyKeys[1]).firstDefaultKey, null);
 		usage.set({ ...snapshot, providers: [remaining] });
@@ -236,10 +236,10 @@ test("Usage key pairs Claude hub accounts, keeps saved rows and only shows accou
 		const settings: KeySettings = { style: "twoBars", metric: weeklyKeys[1], secondMetric: `${parsed.accounts[0]!.instanceId}:seven_day_fable` };
 		d.updateSettings(key.id, settings);
 		await flush();
-		assert.match(key.last(), />1 Limit<.*>—<.*>2 Fable<.*>17%</);
+		assert.match(key.last(), />—<.*>17%</);
 		usage.set(snapshot);
 		await flush();
-		assert.match(key.last(), />1 7d<.*>38%<.*>2 Fable<.*>17%</);
+		assert.match(key.last(), />38%<.*>17%</);
 
 		d.updateSettings(key.id, { ...settings, style: "ring" });
 		await flush();

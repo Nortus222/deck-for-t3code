@@ -1162,16 +1162,6 @@ interface UsagePairRow {
 	empty?: EmptyState;
 }
 
-function usageRowLabel(metric: UsageMetric | undefined): string {
-	const w = metric?.window;
-	if (w?.id === "seven_day_fable") return "Fable";
-	if (w?.modelIds?.length) return "Model";
-	if (w?.id === "seven_day" || w?.kind === "weekly" || w?.windowDurationMins === 10080) return "7d";
-	if (w?.id === "five_hour" || w?.windowDurationMins === 300) return "5h";
-	if (w?.kind === "session") return "Sess.";
-	return "Limit";
-}
-
 export function renderUsagePair({ rows, now, ok, loading }: {
 	rows: readonly [UsagePairRow, UsagePairRow]; now: number; ok: boolean; loading: boolean;
 }): string {
@@ -1179,17 +1169,15 @@ export function renderUsagePair({ rows, now, ok, loading }: {
 	const parts = [`<rect width="${SIZE}" height="${SIZE}" fill="${BG}"/>`];
 	rows.forEach(({ metric, empty }, i) => {
 		const y = 26 + i * 66;
-		// The numbered row and fixed window label keep account names and other T3 text off the key.
-		parts.push(text(12, y, `${i + 1} ${usageRowLabel(metric)}`, { size: 14, weight: 800, fill: DIM }));
 		if (!metric) {
-			parts.push(text(132, y, "—", { size: 20, weight: 800, fill: SOFT, anchor: "end" }));
+			parts.push(text(12, y, "—", { size: 24, weight: 800, fill: SOFT }));
 			parts.push(text(12, y + 28, fit((ok ? empty?.text : undefined) ?? "No usage data", 120, 14), { size: 14, weight: 650, fill: SOFT }));
 			return;
 		}
 		const reading = usagePace(metric.window, now);
 		const used = Math.round(reading.used);
 		const ink = !ok ? STALE : used >= 90 ? PACE_COLOR.over : used >= 75 ? PACE_COLOR.ahead : WHITE;
-		parts.push(text(132, y, `${used}%`, { size: 20, weight: 800, fill: ink, anchor: "end" }));
+		parts.push(text(12, y, `${used}%`, { size: 24, weight: 800, fill: ink }));
 		parts.push(partsBar(y + 8, [{ weight: 1, fill: reading.used / 100, color: ok ? usageFill(reading) : STALE_FILL }], 9));
 		if (ok && reading.elapsed !== null) {
 			const x = 12 + (120 * reading.elapsed) / 100;

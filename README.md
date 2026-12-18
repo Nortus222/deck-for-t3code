@@ -197,7 +197,7 @@ Choose a style and the limits you want to see in the key settings. In Bar style,
 
 **Which limits.** Every provider T3 Code reports shows up in the picker under the name T3 gives it (for a driver without one, the plugin tidies the driver's id). With no pick, Bar and Ring show Claude's weekly window if available, then another provider's weekly limit that covers all models, then the first limit. **Hub accounts** are listed in the picker under the hub's name, the driver, the account's email or name, and the plan. Bar and Ring label the key with the driver and plan (`CODEX PLUS WEEKLY`) or the hub's name. A limit you saved keeps working across refreshes.
 
-**Style: Two bars.** With both pickers on Automatic, the key uses two Claude accounts' general weekly limits from the same hub when T3 Code reports them. To choose which account goes on top, pick **Weekly** under each account in the two limit pickers. The key numbers the rows in picker order and shows each limit's percent used. You can also pick other limits T3 Code reports.
+**Style: Two bars.** With both pickers on Automatic, the key uses two Claude accounts' general weekly limits from the same hub when T3 Code reports them. To choose which account goes on top, pick **Weekly** under that account in **Limit 1**, then pick the other account's **Weekly** in **Limit 2**. Each bar shows percent used and time to reset when available. You can also pick other limits T3 Code reports.
 
 **Reset tickets.** Bar and Ring show a ticket mark and the count at the top right (`99+` beyond 99) when a provider or hub account has banked reset tickets. Bar adds `exp 2d` when the next ticket lapses within 3 days and there is room. Redeem tickets in T3 Code. A count of zero draws nothing.
 
