@@ -3,50 +3,65 @@
 <head><meta charset="utf-8"><title>T3 Usage</title><link rel="stylesheet" href="style.css"></head>
 <body>
   <h3>This key</h3>
-  <div class="row"><label>Limit</label><select id="metric" disabled><option>Loading…</option></select></div>
-  <div class="row"><label>Style</label><select id="style"><option value="bar">Bar, pace and reset time</option><option value="ring">Ring (one segment per day or hour)</option></select></div>
-  <div class="hint">Accounts served through a hub (CLIProxyAPI) are listed under the hub's name and the account. A ticket mark with a number means banked reset tickets: the plugin only shows them; redeem one in T3 Code. T3 Code on a Mac doesn't report tickets for a Claude account signed in here, so that one shows none. The bar fills with usage. The white tick marks even pace: how much of the window has passed. <b>Ahead</b> means you're using it faster than time passes, <b>under</b> means you have headroom. Press the key to refresh.</div>
+  <div class="row"><label for="style">Style</label><select id="style"><option value="bar">Bar, pace and reset time</option><option value="ring">Ring (one segment per day or hour)</option><option value="twoBars">Two bars</option></select></div>
+  <div class="row"><label for="metric" id="metric-label">Limit</label><select id="metric" disabled><option>Loading…</option></select></div>
+  <div id="second-row" hidden>
+    <div class="row"><label for="secondMetric">Limit 2</label><select id="secondMetric" disabled><option>Loading…</option></select></div>
+    <div class="hint">Limit 1 is the top bar. Automatic pairs two Claude weekly limits from the same hub when available.</div>
+  </div>
+  <div class="hint">Accounts served through a hub (CLIProxyAPI) are grouped by account. The bar fills with usage, and the white tick marks how much of the window has passed. <b>Ahead</b> means usage is rising faster than time passes. <b>Under</b> means you have headroom. Bar and Ring show banked reset tickets when T3 reports them. Redeem tickets in T3 Code. Press the key to refresh.</div>
   <div id="globals"></div>
   <script src="common.js"></script>
   <script>
-    const select = document.getElementById("metric");
+    const first = document.getElementById("metric");
+    const second = document.getElementById("secondMetric");
+    const firstLabel = document.getElementById("metric-label");
+    const secondRow = document.getElementById("second-row");
     const style = document.getElementById("style");
-    let metrics = [];
-    let defaultKey = null;
-    function render() {
-      const saved = PI.settings.metric;
+    let options;
+    function fill(select, saved, defaultKey, dual) {
+      const metrics = options.metrics;
       select.innerHTML = "";
-      if (metrics.length === 0) { select.append(new Option("No usage data from T3 yet", "")); select.disabled = true; return; }
-      // The plugin says which limit a key with no pick shows (Claude's weekly window, else another provider's weekly one).
-      const fallback = metrics.find((m) => m.key === defaultKey) ?? metrics[0];
-      select.append(new Option(`Default (${fallback.label})`, ""));
+      const fallback = metrics.find((m) => m.key === defaultKey);
+      const automatic = dual ? "Automatic" : "Default";
+      const description = fallback ? ` (${dual && fallback.account ? fallback.account + " · " : ""}${fallback.label})` : " (no limit)";
+      select.append(new Option(metrics.length > 0 || saved ? automatic + description : "No usage data from T3 yet", ""));
       const tickets = (m) => (m.tickets ? " · " + m.tickets + (m.tickets === 1 ? " reset ticket" : " reset tickets") : "");
       const text = (m, prefix) => prefix + m.label + "  (" + m.used + "%)" + tickets(m);
-      // T3's own providers are listed flat; each hub account gets a group named by its hub, driver and email or plan.
       const groups = new Map();
       for (const m of metrics) {
         if (!m.account) { select.append(new Option(text(m, m.provider === "Claude" ? "" : m.provider + " · "), m.key)); continue; }
-        if (!groups.has(m.account)) { const g = document.createElement("optgroup"); g.label = m.account; groups.set(m.account, g); }
-        groups.get(m.account).append(new Option(text(m, ""), m.key));
+        if (!groups.has(m.accountKey)) { const g = document.createElement("optgroup"); g.label = m.account; groups.set(m.accountKey, g); }
+        groups.get(m.accountKey).append(new Option(text(m, ""), m.key));
       }
       for (const g of groups.values()) select.append(g);
-      if (saved && !metrics.some((m) => m.key === saved)) select.append(new Option((saved.startsWith("~") ? "Hub account limit" : saved) + " (not reported now)", saved));
+      if (saved && !metrics.some((m) => m.key === saved)) select.append(new Option((saved.startsWith("~") ? "Hub account limit" : "Saved limit") + " (not reported now)", saved));
       select.value = saved ?? "";
-      select.disabled = false;
+      select.disabled = metrics.length === 0 && !saved;
     }
-    // Usage may still be loading when the inspector opens: ask every 2 s until T3 reports something.
+    function render() {
+      const savedStyle = PI.settings.style;
+      const dual = savedStyle === "twoBars";
+      style.value = dual || savedStyle === "ring" ? savedStyle : "bar";
+      secondRow.hidden = !dual;
+      firstLabel.textContent = dual ? "Limit 1" : "Limit";
+      if (!options) return;
+      fill(first, PI.settings.metric, dual ? options.firstDefaultKey : options.defaultKey, dual);
+      if (dual) fill(second, PI.settings.secondMetric, options.secondDefaultKey, true);
+    }
     let poll;
-    const ask = () => PI.toPlugin({ type: "listMetrics" });
-    PI.onSettings = () => { style.value = PI.settings.style === "ring" ? "ring" : "bar"; render(); };
+    const ask = () => PI.toPlugin({ type: "listMetrics", metric: PI.settings.metric, secondMetric: PI.settings.secondMetric });
+    PI.onSettings = () => { render(); if (options) ask(); };
     PI.on("metrics", (msg) => {
-      metrics = msg.metrics ?? [];
-      defaultKey = msg.defaultKey ?? null;
+      options = msg;
       render();
-      if (metrics.length > 0) { clearInterval(poll); poll = undefined; }
+      if (msg.metrics.length > 0) clearInterval(poll);
     });
     PI.whenReady(() => { ask(); poll = setInterval(ask, 2000); });
-    select.addEventListener("change", () => PI.setSettings({ metric: select.value || undefined }));
-    style.addEventListener("change", () => PI.setSettings({ style: style.value }));
+    const save = (patch) => { PI.setSettings(patch); render(); ask(); };
+    first.addEventListener("change", () => save({ metric: first.value || undefined }));
+    second.addEventListener("change", () => save({ secondMetric: second.value || undefined }));
+    style.addEventListener("change", () => save({ style: style.value }));
     mountStatus();
     mountGlobals();
   </script>

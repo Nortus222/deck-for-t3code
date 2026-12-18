@@ -150,6 +150,31 @@ export function pickMetric(metrics: readonly UsageMetric[], key: string | undefi
 	return key ? metrics.find((m) => m.key === key) : defaultMetric(metrics);
 }
 
+/** Automatic rows favor general weekly windows from distinct Claude accounts on one healthy hub. */
+export function pickUsagePair(
+	metrics: readonly UsageMetric[], hubs: readonly HubStatus[], firstKey?: string, secondKey?: string,
+): [UsageMetric | undefined, UsageMetric | undefined] {
+	const weekly = metrics.filter((m) => m.hub?.driver === "Claude" && m.window.id === "seven_day" && !m.window.modelIds?.length
+		&& hubs.some((h) => h.id === m.hub?.sourceId && !h.error)).sort((a, b) => a.key.localeCompare(b.key));
+	const companion = (metric: UsageMetric | undefined) => metric && weekly.includes(metric)
+		? weekly.find((m) => m.hub?.sourceId === metric.hub?.sourceId && m.key !== metric.key)
+		: undefined;
+	if (firstKey) {
+		const first = pickMetric(metrics, firstKey);
+		return [first, secondKey ? pickMetric(metrics, secondKey) : companion(first)];
+	}
+	if (secondKey) {
+		const second = pickMetric(metrics, secondKey);
+		const first = second && weekly.includes(second) ? companion(second) : defaultMetric(metrics.filter((m) => m.key !== secondKey));
+		return [first, second];
+	}
+	for (const first of weekly) {
+		const second = companion(first);
+		if (second) return [first, second];
+	}
+	return [weekly[0] ?? defaultMetric(metrics), undefined];
+}
+
 /** What to say on a key whose limit isn't there, when T3 told why. Undefined: say nothing more than "No usage data". */
 export interface EmptyState {
 	/** Provider or hub name, for the key's heading. */

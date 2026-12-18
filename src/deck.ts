@@ -26,6 +26,7 @@ import {
 	renderThreadKey,
 	renderUpdatesKey,
 	renderUsageKey,
+	renderUsagePair,
 	toDataUrl,
 	type AnimationMode,
 	type KeyStyle,
@@ -42,7 +43,7 @@ import type { UpdatesMonitor } from "./t3/updates-monitor.ts";
 import type { ScheduledMonitor } from "./t3/scheduled-monitor.ts";
 import { canRunNow, LOADING, pickTask, scheduleText, type ScheduledTask } from "./scheduled.ts";
 import { MachineMonitor, machineStatOf, normalizeDiskPath, type MachineStat } from "./machine.ts";
-import { defaultMetric, emptyState, hubDescription, metricsOf, pace, pickMetric } from "./usage.ts";
+import { defaultMetric, emptyState, hubDescription, metricsOf, pace, pickMetric, pickUsagePair } from "./usage.ts";
 import { pendingUpdates } from "./updates.ts";
 
 export { DEFAULT_MESSAGES } from "./model.ts";
@@ -54,12 +55,13 @@ export { DEFAULT_MESSAGES } from "./model.ts";
 export type OverviewTap = "threads" | "urgent";
 
 /**
- * Usage keys: which limit window and style. Machine keys: which stat and which disk.
+ * Usage keys: which limit windows and style. Machine keys: which stat and which disk.
  * Thread Actions keys (bundled page): which action. Overview keys: what a tap does.
  */
 export type KeySettings = {
 	metric?: string;
-	style?: "bar" | "ring" | KeyStyle;
+	secondMetric?: string;
+	style?: "bar" | "ring" | "twoBars" | KeyStyle;
 	stat?: MachineStat | "load";
 	path?: string;
 	action?: ThreadActionName;
@@ -277,24 +279,26 @@ export class Deck {
 	}
 
 	/**
-	 * Limit windows T3 currently reports, for the Usage key picker. Hub accounts
-	 * carry `account` (hub label, email or account name, plan): the only place an
-	 * email is shown, never on a key. `defaultKey` is what a key with no pick shows.
+	 * Limit windows and automatic choices for the Usage inspector, where hub account names are visible.
 	 */
-	usageMetrics(): { key: string; label: string; provider: string; used: number; account?: string; tickets?: number }[] {
-		return metricsOf(this.#usage.snapshot.providers).map((m) => ({
-			key: m.key,
-			label: m.label,
-			provider: m.provider,
-			used: Math.round(m.window.usedPercent),
-			...(m.hub ? { account: hubDescription(m.hub) } : {}),
-			...(m.credits ? { tickets: m.credits.count } : {}),
-		}));
-	}
-
-	/** The key a Usage key with no pick shows, so the picker can name it. */
-	usageDefaultKey(): string | undefined {
-		return defaultMetric(metricsOf(this.#usage.snapshot.providers))?.key;
+	usageOptions(firstKey: string | undefined, secondKey: string | undefined) {
+		const { providers, hubs = [] } = this.#usage.snapshot;
+		const metrics = metricsOf(providers);
+		const [firstDefault] = pickUsagePair(metrics, hubs, undefined, secondKey);
+		const [, secondDefault] = pickUsagePair(metrics, hubs, firstKey, undefined);
+		return {
+			metrics: metrics.map((m) => ({
+				key: m.key,
+				label: m.label,
+				provider: m.provider,
+				used: Math.round(m.window.usedPercent),
+				...(m.hub ? { account: hubDescription(m.hub), accountKey: m.key.slice(0, -(m.window.id.length + 1)) } : {}),
+				...(m.credits ? { tickets: m.credits.count } : {}),
+			})),
+			defaultKey: defaultMetric(metrics)?.key ?? null,
+			firstDefaultKey: firstDefault?.key ?? null,
+			secondDefaultKey: secondDefault?.key ?? null,
+		};
 	}
 
 	/** Tasks T3 reports, for the Scheduled key picker. Titles and schedules only: prompts are never read. */
@@ -786,16 +790,27 @@ export class Deck {
 				return { markup: renderBackKey(attention, this.#overflow.get(entry.action.device.id)?.length ?? 0) };
 			case "usage": {
 				const usage = this.#usage.snapshot;
-				const metric = pickMetric(metricsOf(usage.providers), entry.settings.metric);
+				const { ok, providers, hubs = [] } = usage;
+				const metrics = metricsOf(providers);
+				const loading = usage.fetchedAt === 0 && !ok && usage.detail === "Loading…";
+				const { metric: firstKey, secondMetric: secondKey, style } = entry.settings;
+				if (style === "twoBars") {
+					const [first, second] = pickUsagePair(metrics, hubs, firstKey, secondKey);
+					return { markup: renderUsagePair({ rows: [
+						{ metric: first, empty: first ? undefined : emptyState(providers, hubs, firstKey) },
+						{ metric: second, empty: second ? undefined : emptyState(providers, hubs, secondKey) },
+					], now, ok, loading }) };
+				}
+				const metric = pickMetric(metrics, firstKey);
 				return {
 					markup: renderUsageKey({
 						metric,
 						pace: metric ? pace(metric.window, now) : undefined,
-						empty: metric ? undefined : emptyState(usage.providers, usage.hubs ?? [], entry.settings.metric),
+						empty: metric ? undefined : emptyState(providers, hubs, firstKey),
 						now,
-						ok: usage.ok,
-						loading: usage.fetchedAt === 0 && usage.ok === false && usage.detail === "Loading…",
-						style: entry.settings.style === "ring" ? "ring" : "bar",
+						ok,
+						loading,
+						style: style === "ring" ? "ring" : "bar",
 					}),
 				};
 			}

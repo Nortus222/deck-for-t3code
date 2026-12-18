@@ -4,7 +4,7 @@
 //   --size N   draw keys at N px (a Stream Deck key is about 72–96 px on screen)
 import { writeFileSync } from "node:fs";
 import type { GoalSummary, PullRequestStatus, ThreadCard } from "../src/model.ts";
-import { renderActionKey, renderBackKey, renderOverview, renderScheduledKey, renderThreadKey, renderUsageKey, type ActionKeyInput, type ScheduledKeyInput } from "../src/render.ts";
+import { renderActionKey, renderBackKey, renderOverview, renderScheduledKey, renderThreadKey, renderUsageKey, renderUsagePair, type ActionKeyInput, type ScheduledKeyInput } from "../src/render.ts";
 import { renderDictateKey } from "../src/render.ts";
 import type { ScheduledTask } from "../src/scheduled.ts";
 import { pace, type UsageWindow } from "../src/usage.ts";
@@ -181,6 +181,10 @@ const sections: [string, [string, string][]][] = [
 		["ring · ahead", usage(week(62, 3.5), true, "ring")],
 		["ring · 5-hour", usage(week(30, 0.1, { label: "5-hour", windowDurationMins: 300 }), true, "ring")],
 		["ring · stale", usage(week(100, 1), false, "ring")],
+		["two bars · Claude weekly", renderUsagePair({ rows: [
+			{ metric: { key: "weekly-a", provider: "Claude", label: "Weekly", window: week(64, 3.5) } },
+			{ metric: { key: "weekly-b", provider: "Claude", label: "Weekly", window: week(38, 2.5) } },
+		], now, ok: true, loading: false })],
 		["loading", renderUsageKey({ metric: undefined, pace: undefined, ok: false, loading: true })],
 		["bar · 2 tickets, expire in 2d", tickets(week(70, 3.5, { label: "Weekly · Fable" }), 2, 2)],
 		["bar · 1 ticket, no expiry", tickets(week(12, 3.5), 1)],

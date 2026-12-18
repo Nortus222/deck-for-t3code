@@ -91,10 +91,12 @@ export class UsageKey extends T3KeyAction {
 		runtime.deck?.updateSettings(ev.action.id, ev.payload.settings);
 	}
 
-	/** The property inspector asks which limit windows exist, to fill its picker. */
 	override async onSendToPlugin(ev: SendToPluginEvent<JsonValue, KeySettings>): Promise<void> {
-		if ((ev.payload as { type?: string } | null)?.type !== "listMetrics" || !runtime.deck) return;
-		await streamDeck.ui.sendToPropertyInspector({ type: "metrics", metrics: runtime.deck.usageMetrics(), defaultKey: runtime.deck.usageDefaultKey() ?? null });
+		const request = ev.payload as { type?: string; metric?: unknown; secondMetric?: unknown } | null;
+		if (request?.type !== "listMetrics" || !runtime.deck) return;
+		const metric = typeof request.metric === "string" ? request.metric : undefined;
+		const secondMetric = typeof request.secondMetric === "string" ? request.secondMetric : undefined;
+		await streamDeck.ui.sendToPropertyInspector({ type: "metrics", ...runtime.deck.usageOptions(metric, secondMetric) });
 	}
 }
 

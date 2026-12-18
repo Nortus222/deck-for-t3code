@@ -8,7 +8,7 @@
  */
 import { isOpenPullRequest, isWorking, safeWebUrl, type CardState, type GoalSummary, type PullRequestStatus, type PullRequestSummary, type ThreadCard } from "./model.ts";
 import { coreLayout, cpuLevel, diskLevel, diskTitle, formatBytes, formatLoadShort, mainCluster, memoryLevel, usedPercent, type CpuStats, type DiskStats, type Level, type MachineSnapshot, type MachineStat, type MemoryStats } from "./machine.ts";
-import { formatDuration, type EmptyState, type Pace, type UsageMetric } from "./usage.ts";
+import { formatDuration, pace as usagePace, type EmptyState, type Pace, type UsageMetric } from "./usage.ts";
 import { displayVersion, pendingUpdates, type UpdatesSnapshot } from "./updates.ts";
 import { agoText, countdownText, nextAgoChange, nextCountdownChange, scheduleText, type ScheduledTask, type TaskPick } from "./scheduled.ts";
 import type { Connection } from "./t3/monitor.ts";
@@ -1090,6 +1090,7 @@ function ticketBadge(count: number, nextExpiresAt: string | undefined, now: numb
 const PACE_COLOR = { ahead: "#F5A524", over: "#FF242F", on: "#297EFF", under: "#00E069", unknown: DIM };
 const STALE = QUIET;
 const STALE_FILL = DIM;
+const usageFill = (pace: Pace): string => Math.round(pace.used) >= 90 ? PACE_COLOR.over : pace.state === "ahead" ? PACE_COLOR.ahead : pace.state === "under" ? PACE_COLOR.under : PACE_COLOR.on;
 
 /**
  * Usage tile: label, big used %, a bar with a tick at even pace (the share of
@@ -1106,7 +1107,6 @@ export function renderUsageKey(input: UsageKeyInput): string {
 	if (input.style === "ring") return renderUsageRing(metric, pace, !input.ok, tickets?.count);
 	const used = Math.round(pace.used);
 	const severity = used >= 90 ? PACE_COLOR.over : used >= 75 ? PACE_COLOR.ahead : WHITE;
-	const fill = used >= 90 ? PACE_COLOR.over : pace.state === "ahead" ? PACE_COLOR.ahead : pace.state === "under" ? PACE_COLOR.under : PACE_COLOR.on;
 	const stale = !input.ok;
 
 	const parts: string[] = [`<rect width="${SIZE}" height="${SIZE}" fill="${BG}"/>`];
@@ -1124,7 +1124,7 @@ export function renderUsageKey(input: UsageKeyInput): string {
 	const y = 80;
 	parts.push(`<rect x="${x0}" y="${y}" width="${width}" height="10" rx="5" fill="${TRACK}"/>`);
 	const fillWidth = Math.max(used > 0 ? 4 : 0, (width * Math.min(100, pace.used)) / 100);
-	if (fillWidth > 0) parts.push(`<rect x="${x0}" y="${y}" width="${fillWidth.toFixed(1)}" height="10" rx="5" fill="${stale ? STALE_FILL : fill}"/>`);
+	if (fillWidth > 0) parts.push(`<rect x="${x0}" y="${y}" width="${fillWidth.toFixed(1)}" height="10" rx="5" fill="${stale ? STALE_FILL : usageFill(pace)}"/>`);
 	if (pace.elapsed !== null) {
 		const mx = x0 + (width * pace.elapsed) / 100;
 		parts.push(`<rect x="${(mx - 1.5).toFixed(1)}" y="${y - 5}" width="3" height="20" rx="1.5" fill="${WHITE}"/>`);
@@ -1154,6 +1154,50 @@ export function renderUsageKey(input: UsageKeyInput): string {
 	}
 	parts.push(text(12, 113, paceText, { size: 15, weight: 700, fill: paceColor }));
 	if (pace.resetsInMs !== null) parts.push(text(12, 133, fit(`resets in ${formatDuration(pace.resetsInMs)}`, 120, 14), { size: 14, weight: 550, fill: DIM }));
+	return svg(parts.join(""));
+}
+
+interface UsagePairRow {
+	metric?: UsageMetric;
+	empty?: EmptyState;
+}
+
+function usageRowLabel(metric: UsageMetric | undefined): string {
+	const w = metric?.window;
+	if (w?.id === "seven_day_fable") return "Fable";
+	if (w?.modelIds?.length) return "Model";
+	if (w?.id === "seven_day" || w?.kind === "weekly" || w?.windowDurationMins === 10080) return "7d";
+	if (w?.id === "five_hour" || w?.windowDurationMins === 300) return "5h";
+	if (w?.kind === "session") return "Sess.";
+	return "Limit";
+}
+
+export function renderUsagePair({ rows, now, ok, loading }: {
+	rows: readonly [UsagePairRow, UsagePairRow]; now: number; ok: boolean; loading: boolean;
+}): string {
+	if (rows.every((row) => !row.metric) && (loading || !ok)) return renderMessage(loading ? "Loading…" : "T3 offline", SOFT, "USAGE");
+	const parts = [`<rect width="${SIZE}" height="${SIZE}" fill="${BG}"/>`];
+	rows.forEach(({ metric, empty }, i) => {
+		const y = 26 + i * 66;
+		// The numbered row and fixed window label keep account names and other T3 text off the key.
+		parts.push(text(12, y, `${i + 1} ${usageRowLabel(metric)}`, { size: 14, weight: 800, fill: DIM }));
+		if (!metric) {
+			parts.push(text(132, y, "—", { size: 20, weight: 800, fill: SOFT, anchor: "end" }));
+			parts.push(text(12, y + 28, fit((ok ? empty?.text : undefined) ?? "No usage data", 120, 14), { size: 14, weight: 650, fill: SOFT }));
+			return;
+		}
+		const reading = usagePace(metric.window, now);
+		const used = Math.round(reading.used);
+		const ink = !ok ? STALE : used >= 90 ? PACE_COLOR.over : used >= 75 ? PACE_COLOR.ahead : WHITE;
+		parts.push(text(132, y, `${used}%`, { size: 20, weight: 800, fill: ink, anchor: "end" }));
+		parts.push(partsBar(y + 8, [{ weight: 1, fill: reading.used / 100, color: ok ? usageFill(reading) : STALE_FILL }], 9));
+		if (ok && reading.elapsed !== null) {
+			const x = 12 + (120 * reading.elapsed) / 100;
+			parts.push(`<rect x="${(x - 1.5).toFixed(1)}" y="${y + 5}" width="3" height="15" rx="1.5" fill="${WHITE}"/>`);
+		}
+		const detail = !ok ? "stale" : reading.resetsInMs === null ? "" : `resets in ${formatDuration(reading.resetsInMs)}`;
+		if (detail) parts.push(text(12, y + 35, detail, { size: 14, weight: 550, fill: SOFT }));
+	});
 	return svg(parts.join(""));
 }
 

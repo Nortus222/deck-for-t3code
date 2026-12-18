@@ -8,7 +8,7 @@ import { CONFIRM_HOLD_MS, Deck, type DeckHost, type KeyKind, type KeySettings } 
 import type { ThreadCard } from "../src/model.ts";
 import type { ThreadCommands } from "../src/t3/commands.ts";
 import type { Connection, Monitor, Snapshot } from "../src/t3/monitor.ts";
-import type { UsageMonitor } from "../src/t3/usage-monitor.ts";
+import { parseHubs, type UsageMonitor, type UsageSnapshot } from "../src/t3/usage-monitor.ts";
 import type { MachineMonitor, MachineSnapshot } from "../src/machine.ts";
 import type { UpdatesMonitor } from "../src/t3/updates-monitor.ts";
 import type { ScheduledMonitor } from "../src/t3/scheduled-monitor.ts";
@@ -44,9 +44,13 @@ class FakeMonitor extends EventEmitter {
 }
 
 class FakeUsage extends EventEmitter {
-	snapshot = { providers: [], ok: true, fetchedAt: 1, detail: "" };
+	snapshot: UsageSnapshot = { providers: [], ok: true, fetchedAt: 1 };
 	setWanted(): void {}
 	refresh(): void {}
+	set(snapshot: UsageSnapshot): void {
+		this.snapshot = snapshot;
+		this.emit("change", snapshot);
+	}
 }
 
 class FakeCommands {
@@ -169,6 +173,74 @@ async function press(a: FakeAction, ms: number): Promise<void> {
 	await deck.keyUp(a.id);
 	await flush();
 }
+
+test("Usage key pairs Claude hub accounts, keeps saved rows and only shows account details in the picker", async () => {
+	const usage = new FakeUsage();
+	const d = new Deck(monitor as unknown as Monitor, usage as unknown as UsageMonitor, commands as unknown as ThreadCommands, host);
+	const key = fakeAction("usage", 1);
+	const weekly = { id: "seven_day", kind: "weekly", label: "Weekly", windowDurationMins: 10080, resetsAt: new Date(Date.now() + 3 * 86_400_000).toISOString() };
+	const fable = { ...weekly, id: "seven_day_fable", label: "Weekly · Fable" };
+	const hub = { id: "acme-usage", kind: "cliproxy", label: "Acme Hub", checkedAt: new Date().toISOString() };
+	const accounts = [
+		{ id: "claude-dev@example.com.json", driver: "claudeAgent", email: "dev@example.com", plan: "Max", usageLimits: { checkedAt: hub.checkedAt, windows: [
+			{ id: "five_hour", kind: "session", label: "5-hour", usedPercent: 21, windowDurationMins: 300 }, { ...fable, usedPercent: 17 }, { ...weekly, usedPercent: 64 },
+		] } },
+		{ id: "claude-ops@example.com.json", driver: "claudeAgent", email: "ops@example.com", plan: "Pro", usageLimits: { checkedAt: hub.checkedAt, windows: [
+			{ ...fable, usedPercent: 8 }, { ...weekly, usedPercent: 38 },
+		] } },
+	];
+	const parsed = parseHubs([{ ...hub, accounts }]);
+	const snapshot: UsageSnapshot = { providers: parsed.accounts, hubs: parsed.hubs, ok: true, fetchedAt: 1 };
+	try {
+		usage.set({ providers: [], ok: false, fetchedAt: 0, detail: "Loading…" });
+		d.add("usage", key as never, { style: "twoBars" });
+		await flush();
+		assert.match(key.last(), />Loading…</);
+		usage.set({ providers: [], ok: false, fetchedAt: 1 });
+		await flush();
+		assert.match(key.last(), />T3 offline</);
+
+		usage.set(snapshot);
+		await flush();
+		assert.match(key.last(), />1 7d<.*>(64|38)%<.*>2 7d<.*>(64|38)%</);
+		assert.match(key.last(), />64%</);
+		assert.match(key.last(), />38%</);
+		assert.doesNotMatch(key.last(), /example\.com|Acme Hub|>[^<]*\b(?:Max|Pro)\b|~hub:/);
+		const options = d.usageOptions(undefined, undefined);
+		const weeklyKeys = parsed.accounts.map((a) => `${a.instanceId}:seven_day`);
+		assert.deepEqual(new Set([options.firstDefaultKey, options.secondDefaultKey]), new Set(weeklyKeys));
+		assert.equal(options.metrics.find((m) => m.key === weeklyKeys[0])?.account, "Acme Hub · Claude · dev@example.com (Max)");
+		assert.doesNotMatch(JSON.stringify(weeklyKeys), /example\.com/);
+
+		usage.set({ ...snapshot, providers: parsed.accounts.slice(0, 1) });
+		await flush();
+		assert.match(key.last(), />64%<.*>2 Limit<.*>—<.*>No usage data</);
+		assert.doesNotMatch(key.last(), />(?:21|17|0)%</);
+
+		const settings: KeySettings = { style: "twoBars", metric: weeklyKeys[1], secondMetric: `${parsed.accounts[0]!.instanceId}:seven_day_fable` };
+		d.updateSettings(key.id, settings);
+		await flush();
+		assert.match(key.last(), />1 Limit<.*>—<.*>2 Fable<.*>17%</);
+		usage.set(snapshot);
+		await flush();
+		assert.match(key.last(), />1 7d<.*>38%<.*>2 Fable<.*>17%</);
+
+		d.updateSettings(key.id, { ...settings, style: "ring" });
+		await flush();
+		assert.match(key.last(), />38</);
+		assert.doesNotMatch(key.last(), /Fable|>17</);
+		d.updateSettings(key.id, settings);
+		usage.set({ ...snapshot, ok: false });
+		await flush();
+		assert.match(key.last(), />38%<.*>stale<.*>17%<.*>stale</);
+		usage.set({ ...snapshot, providers: [], hubs: [{ id: hub.id, label: hub.label, error: true }] });
+		await flush();
+		assert.match(key.last(), />—<.*>Hub unavailable<.*>—<.*>Hub unavailable</);
+		assert.doesNotMatch(key.last(), /Acme Hub|>0%</);
+	} finally {
+		d.dispose();
+	}
+});
 
 /** A thread tile, its card focused on the Thread Actions page via a long press. */
 async function focusedPage(extra: Partial<ThreadCard> = {}) {

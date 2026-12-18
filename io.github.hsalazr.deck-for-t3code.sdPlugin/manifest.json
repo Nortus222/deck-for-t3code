@@ -63,7 +63,7 @@
 			"Name": "Usage",
 			"UUID": "io.github.hsalazr.deck-for-t3code.usage",
 			"Icon": "imgs/actions/usage/icon",
-			"Tooltip": "One usage limit (weekly, weekly per model, 5-hour…) with an ahead/behind-pace marker. Press to refresh.",
+			"Tooltip": "Show one usage limit or compare two on one key. Press to refresh.",
 			"PropertyInspectorPath": "ui/usage.html",
 			"Controllers": [
 				"Keypad"
