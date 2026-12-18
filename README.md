@@ -44,7 +44,7 @@ See who's working, who needs you, who's done. Glance, tap, move on.
 - **Overview key.** Counts of threads that need you, are working, or are done. One tile, one state.
 - **T3 Threads page.** Press Overview to fill the whole deck with Thread keys. A Back key returns you to your previous profile.
 - **Thread Actions page.** Hold a thread key, then let go, to send a quick message, compact the context, snooze, settle or stop the thread.
-- **Usage keys.** Any usage limit T3 Code reports (every provider, and accounts served through a CLIProxyAPI hub), as a bar or a ring, with a tick at even pace and a ticket mark when T3 Code reports banked reset tickets.
+- **Usage keys.** See limits from any provider or hub account T3 Code reports. Choose Bar or Ring for one limit, or Two bars to see both Claude subscriptions on one key.
 - **Machine keys.** This Mac's CPU (performance and efficiency cores apart), memory pressure and free disk space, together on one key or one per key.
 - **Updates key.** Whether T3 Code or a provider CLI (Claude, Codex…) has an update waiting.
 - **Scheduled key.** One of T3 Code's scheduled tasks: when it runs next, how its last run went, and a hold to run it now.
@@ -193,11 +193,13 @@ Lines beyond a deck's maximum are ignored on that deck. On Neo and Mini there is
 
 ### Usage
 
-One usage limit (weekly, per model, 5-hour: whatever T3 Code reports for your providers). Pick it and a style in the key settings. The tile shows percent used, a bar with a white tick at *even pace* (the share of the window that has passed), how far ahead or under pace you are, and time to reset (`resets in 3d 8h`). Within 3 points counts as on pace. Tap to refresh now. If T3 Code goes away the numbers turn grey and the tile says "stale".
+Choose a style and the limits you want to see in the key settings. In Bar style, the tile shows percent used, a white tick at *even pace* (the share of the window that has passed), how far ahead or under pace you are, and time to reset (`resets in 3d 8h`). Within 3 points counts as on pace. Tap to refresh now. If T3 Code goes away the numbers turn grey and the tile says "stale".
 
-**Which limits.** Every provider T3 Code reports shows up in the picker under the name T3 gives it (for a driver without one, the plugin tidies the driver's id). With no pick, the key shows Claude's weekly window as before; without Claude, the first provider's weekly limit that covers all models; otherwise the first limit. **Hub accounts:** if T3 Code has a CLIProxyAPI hub set up as a usage-limit source, each account it reports is listed in the picker under a heading with the hub's name, the driver, the account's email (or its name when it has none) and plan. On the key itself there is no email: it reads the driver and plan (`CODEX PLUS WEEKLY`), or the hub's name when the account has no plan. A limit you saved keeps working across refreshes.
+**Which limits.** Every provider T3 Code reports shows up in the picker under the name T3 gives it (for a driver without one, the plugin tidies the driver's id). With no pick, Bar and Ring show Claude's weekly window if available, then another provider's weekly limit that covers all models, then the first limit. **Hub accounts** are listed in the picker under the hub's name, the driver, the account's email or name, and the plan. Bar and Ring label the key with the driver and plan (`CODEX PLUS WEEKLY`) or the hub's name. A limit you saved keeps working across refreshes.
 
-**Reset tickets.** When a provider or hub account has banked reset tickets, its keys show a small ticket mark and the count at the top right (`99+` beyond 99); the Bar style adds `exp 2d` under it when the next ticket lapses within 3 days and there is room. The plugin only shows them: redeeming one needs a permission it doesn't ask for, so do that in T3 Code. A count of zero draws nothing.
+**Style: Two bars.** With both pickers on Automatic, the key uses two Claude accounts' general weekly limits from the same hub when T3 Code reports them. To choose which account goes on top, pick **Weekly** under each account in the two limit pickers. The key numbers the rows in picker order and shows each limit's percent used. You can also pick other limits T3 Code reports.
+
+**Reset tickets.** Bar and Ring show a ticket mark and the count at the top right (`99+` beyond 99) when a provider or hub account has banked reset tickets. Bar adds `exp 2d` when the next ticket lapses within 3 days and there is room. Redeem tickets in T3 Code. A count of zero draws nothing.
 
 **A Claude account signed in on this Mac shows no tickets.** The plugin shows what this Mac's T3 Code server reports, and on macOS T3 Code doesn't read Claude's reset tickets at all (as of 0.1.9). T3 Code's own usage view can still list your Claude resets, because the app also asks the other machines you linked, and a machine that isn't a Mac can report them; the plugin can't ask those machines for usage. Codex accounts and accounts served through a hub aren't affected.
 
@@ -317,7 +319,7 @@ Open any key's settings (Property Inspector). The status row at the top says whe
 - **T3 home:** if T3 Code keeps its data somewhere other than `~/.t3`. Must be an absolute path (a leading `~/` is fine). The `T3CODE_HOME` environment variable is honoured too. With neither set and no `~/.t3/userdata`, the plugin uses a custom build's folder next to it (such as `~/.t3-custom`) if there is exactly one. Once its server has answered, the plugin keeps it until T3 home changes or the plugin restarts. With several, set T3 home.
 - **T3 app bundle id:** only for a T3 Code build the plugin doesn't find on its own. Set it to the app's bundle id (`osascript -e 'id of app "Your T3 App"'` prints it) and the plugin opens that app and skips detection.
 - **Sign out / revoke tokens:** click twice to confirm. Revokes every token the plugin minted and deletes them from your Mac. Nothing is minted again until you press **Sign in again** (the same button) or restart the plugin. The result line says `Signed out`, or `Signed out — N token(s) will be revoked later` when T3 Code was unreachable for some revokes (they are retried when T3 Code is back and each time the plugin starts).
-- **Usage key:** which limit (default: Claude's weekly one, else another provider's weekly one) and Bar or Ring. Hub accounts are listed by hub, driver, email or name, and plan; ticket counts show next to the limits that have them.
+- **Usage key:** Bar or Ring for one limit, or Two bars for two. Hub accounts are listed by hub, driver, email or name, and plan. The pickers show ticket counts where available.
 - **Machine key:** Summary, CPU, Memory pressure or Disk space; Detailed or Glance; and for Summary and Disk space, which disk (blank: the startup disk).
 - **Updates key:** Detailed or Glance.
 - **Scheduled key:** which task (default: whichever runs next) and Detailed or Glance; see [Scheduled](#scheduled).

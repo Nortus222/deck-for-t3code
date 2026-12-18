@@ -4,6 +4,10 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Added
+
+- **Two bars** style for the Usage key. Select a limit for each row to see both Claude subscriptions on one key, using the account limits reported by T3 Code.
+
 ## [1.2.3] - 2026-11-17
 
 Fixes threads that only wait on background work blinking as "needs you" with T3 Code 0.1.10. Also new since 1.2.2: the **Dictate** key, a microphone on your deck that starts T3 Code's voice input (opt-in); the **Scheduled** key; pull request and goal marks on Thread keys; and reset tickets and hub accounts on the Usage key.

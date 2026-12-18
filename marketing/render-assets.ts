@@ -24,7 +24,7 @@ import { copyFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { type ThreadCard } from "../src/model.ts";
-import { renderActionKey, renderBackKey, renderMachineKey, renderOverview, renderThreadKey, renderUpdatesKey, renderUsageKey, type ActionKeyInput } from "../src/render.ts";
+import { renderActionKey, renderBackKey, renderMachineKey, renderOverview, renderThreadKey, renderUpdatesKey, renderUsageKey, renderUsagePair, type ActionKeyInput } from "../src/render.ts";
 import type { MachineSnapshot } from "../src/machine.ts";
 import { pace, type UsageMetric } from "../src/usage.ts";
 import { PROFILES } from "../scripts/build-profile.mjs";
@@ -141,6 +141,12 @@ const WEEKLY_AHEAD = metric("seven_day", "Weekly", 64, 10_080, 52);
 const WEEKLY_UNDER = metric("seven_day", "Weekly", 38, 10_080, 57);
 const FIVE_HOUR = metric("five_hour", "5-hour", 31, 300, 48);
 const WEEKLY_HOT = metric("seven_day", "Weekly", 93, 10_080, 71);
+const WEEKLY_PAIR = renderUsagePair({
+	rows: [{ metric: WEEKLY_AHEAD }, { metric: { ...WEEKLY_UNDER, key: "acme-second:seven_day" } }],
+	now: BASE,
+	ok: true,
+	loading: false,
+});
 
 const overviewKey = (counts: Partial<Record<"input" | "failed" | "done" | "working" | "background" | "idle", number>>, overflow: number, t: number, style: "detailed" | "glance" = "detailed"): string =>
 	renderOverview({ connection: ok, counts: { input: 0, failed: 0, done: 0, working: 0, background: 0, idle: 0, ...counts }, overflow, animation: "smooth", now: BASE + t, style });
@@ -250,6 +256,7 @@ const LEGEND: Legend[] = [
 	{ file: "usage-ring", svg: usageKey(WEEKLY_UNDER, "ring") },
 	{ file: "usage-ring-5h", svg: usageKey(FIVE_HOUR, "ring") },
 	{ file: "usage-ring-hot", svg: usageKey(WEEKLY_HOT, "ring") },
+	{ file: "usage-two-bars", svg: WEEKLY_PAIR },
 	{ file: "machine-summary", svg: renderMachineKey({ stat: "summary", sample: MACHINE_CALM, path: "/" }) },
 	{ file: "machine-cpu", svg: renderMachineKey({ stat: "cpu", sample: MACHINE_CALM, path: "/" }) },
 	{ file: "machine-cpu-busy", svg: renderMachineKey({ stat: "cpu", sample: MACHINE_BUSY, path: "/" }) },
@@ -415,8 +422,8 @@ function renderDeckShots(): void {
 		"gallery-3",
 		stage(
 			`<div style="display:flex;align-items:center;justify-content:center;gap:96px;height:960px">
-<div style="width:640px">${heading("Pace your limits.", "A bar or a ring for any usage limit T3 Code reports. The white tick marks even pace, so you see if you're ahead or under.", "left")}</div>
-<div style="display:flex;gap:40px">${big("usage-bar", "Bar · 12% ahead")}${big("usage-ring-5h", "Ring · 5-hour limit")}${big("usage-ring", "Ring · weekly, a segment per day")}</div></div>`,
+<div style="width:640px">${heading("Pace your limits.", "Track a T3 Code usage limit at a glance, or see both Claude subscriptions on one key.", "left")}</div>
+<div style="display:flex;gap:40px">${big("usage-bar", "Bar · 12% ahead")}${big("usage-ring-5h", "Ring · 5-hour limit")}${big("usage-two-bars", "Two bars · two accounts")}</div></div>`,
 		),
 		join(MARKETING, "gallery-3-usage.png"), 1920, 960,
 	);
