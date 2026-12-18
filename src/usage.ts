@@ -98,6 +98,8 @@ export function pace(window: UsageWindow, now: number): Pace {
 	return { used, elapsed, delta, state, resetsInMs };
 }
 
+const hubPrefix = (sourceId: string): string => `~hub:${encodeURIComponent(sourceId)}:`;
+
 /**
  * Metric-key prefix of a hub account. Provider instance ids are slugs that
  * start with a letter, so a key starting with "~" can never collide with
@@ -107,7 +109,7 @@ export function hubKey(sourceId: string, accountId: string, workspaceId?: string
 	// A hub names an account after its auth file, which often holds the email, and Stream Deck saves the key
 	// in the key's settings on disk. So the account and workspace parts are hashed; the hub's own id stays readable.
 	const short = (s: string): string => (s === "" ? "" : createHash("sha256").update(s).digest("hex").slice(0, 16));
-	return `~hub:${encodeURIComponent(sourceId)}:${short(accountId)}:${short(workspaceId ?? "")}`;
+	return `${hubPrefix(sourceId)}${short(accountId)}:${short(workspaceId ?? "")}`;
 }
 
 /** Picker text for a hub account: which hub, which driver, then who (email, else the account's name) and its plan. */
@@ -156,20 +158,22 @@ export function pickUsagePair(
 ): [UsageMetric | undefined, UsageMetric | undefined] {
 	const weekly = metrics.filter((m) => m.hub?.driver === "Claude" && m.window.id === "seven_day" && !m.window.modelIds?.length
 		&& hubs.some((h) => h.id === m.hub?.sourceId && !h.error)).sort((a, b) => a.key.localeCompare(b.key));
-	const companion = (metric: UsageMetric | undefined) => metric && weekly.includes(metric)
-		? weekly.find((m) => m.hub?.sourceId === metric.hub?.sourceId && m.key !== metric.key)
-		: undefined;
+	const hubWeekly = (key: string) => key.startsWith("~hub:") && key.endsWith(":seven_day");
+	const companion = (key: string, metric: UsageMetric | undefined) => {
+		if (!hubWeekly(key) || (metric && !weekly.includes(metric))) return undefined;
+		return weekly.find((m) => m.hub && m.key !== key && key.startsWith(hubPrefix(m.hub.sourceId)));
+	};
 	if (firstKey) {
 		const first = pickMetric(metrics, firstKey);
-		return [first, secondKey ? pickMetric(metrics, secondKey) : companion(first)];
+		return [first, secondKey ? pickMetric(metrics, secondKey) : companion(firstKey, first)];
 	}
 	if (secondKey) {
 		const second = pickMetric(metrics, secondKey);
-		const first = second && weekly.includes(second) ? companion(second) : defaultMetric(metrics.filter((m) => m.key !== secondKey));
+		const first = hubWeekly(secondKey) ? companion(secondKey, second) : defaultMetric(metrics.filter((m) => m.key !== secondKey));
 		return [first, second];
 	}
 	for (const first of weekly) {
-		const second = companion(first);
+		const second = companion(first.key, first);
 		if (second) return [first, second];
 	}
 	return [weekly[0] ?? defaultMetric(metrics), undefined];
@@ -193,7 +197,7 @@ export function emptyState(providers: readonly UsageProvider[], hubs: readonly H
 		return { name: owner.displayName, text: "No limits reported" };
 	}
 	// A hub that failed has no accounts, so the key's account is gone with it.
-	const hub = hubs.find((h) => h.error && key.startsWith(`~hub:${encodeURIComponent(h.id)}:`));
+	const hub = hubs.find((h) => h.error && key.startsWith(hubPrefix(h.id)));
 	return hub ? { name: hub.label, text: "Hub unavailable" } : undefined;
 }
 

@@ -49,15 +49,18 @@
       fill(first, PI.settings.metric, dual ? options.firstDefaultKey : options.defaultKey, dual);
       if (dual) fill(second, PI.settings.secondMetric, options.secondDefaultKey, true);
     }
-    let poll;
     const ask = () => PI.toPlugin({ type: "listMetrics", metric: PI.settings.metric, secondMetric: PI.settings.secondMetric });
     PI.onSettings = () => { render(); if (options) ask(); };
     PI.on("metrics", (msg) => {
+      // Leave an open picker alone when the cached snapshot hasn't changed.
+      if (JSON.stringify(msg) === JSON.stringify(options)) return;
       options = msg;
       render();
-      if (msg.metrics.length > 0) clearInterval(poll);
     });
-    PI.whenReady(() => { ask(); poll = setInterval(ask, 2000); });
+    PI.whenReady(() => {
+      ask();
+      setInterval(() => { if (PI.settings.style === "twoBars" || !options?.metrics.length) ask(); }, 2000);
+    });
     const save = (patch) => { PI.setSettings(patch); render(); ask(); };
     first.addEventListener("change", () => save({ metric: first.value || undefined }));
     second.addEventListener("change", () => save({ secondMetric: second.value || undefined }));
